@@ -207,7 +207,49 @@ PUT /rooms/:id/members/@me/heartbeat     { state, virtual_ip, peers: [{ user, vi
 
 已定：默认 EasyTier；国内 + 海外双区域部署；进入房间提示下载。
 
+---
+
+## 15. 运行时分发：EasyTier / Tailscale 客户端从官方渠道下载（2026-12-04 决定）
+
+不内嵌二进制。启动器按服务端下发的**运行时清单**从官方渠道下载、校验、切换版本；清单由管理员通过 @systembot 维护。
+
+### 数据模型
+```
+runtimes { name: easytier|tailscale, platform: win32-x64|darwin-arm64|linux-x64|…, version,
+           url, sha256, size?, kind: zip|msi|pkg|deb, min_version, updated_by, updated_at }
+runtime_history { 同上 + replaced_at }   // 可回滚
+```
+
+### 命令
+```
+/runtime set easytier --platform win32-x64 --version 2.6.4 --url <官方 release> --sha256 <64hex>
+/runtime set tailscale --platform win32-x64 --version 1.86.0 --url https://pkgs.tailscale.com/stable/tailscale-setup-1.86.0-amd64.msi --sha256 …
+/runtime min easytier 2.6.0        # 低于此版本禁止入网
+/runtime list                        # 表格 + [测试下载] [回滚]
+/runtime rollback easytier
+```
+服务端校验：URL 域名白名单（github.com/EasyTier/EasyTier/releases、pkgs.tailscale.com、tailscale.com）；sha256 格式；可选 HEAD 可达性检查；机器人回显哈希前 12 位供核对。
+
+### 启动器更新流程
+```
+启动 / 加入房间前 → GET /e7/runtime/manifest?platform=…
+  本地无        → 下载到临时目录 → 校验 sha256 → 解压/安装 → 切 current 指针
+  清单 > 本地   → 后台预下载，下次加入前提示；离开房间后才切换
+  本地 < min    → 硬拦：弹窗 + 一键更新
+```
+规则：① 房间进行中只下载不切换；② sha256 是硬门槛；③ Tailscale 只检查"已安装且 ≥ min"，不主动升级（交给它自己的自动更新）。
+
+### 平台差异（先 Windows）
+| | EasyTier | Tailscale |
+|---|---|---|
+| 形态 | 官方便携 zip（core / cli / DLL / TUN 驱动） | 官方 MSI（系统服务） |
+| 安装 | 解压到 ~/.e7/runtime/easytier/<version>/；首次运行装 TUN 驱动需 UAC 一次 | 已装则跳过；未装静默安装 /quiet 需管理员 |
+| 升级 | 换目录、切指针 | 不动 |
+| 退出房间 | sidecar 退出，文件保留 | 不动 |
+
+启动器自身更新走 electron-updater（独立于运行时清单）；清单接口可加 `min_launcher` 做启动器最低版本提示（后续）。
+
 ## 12. 待拍板（剩余）
 1. 子网池：建议 `10.127.0.0/16`，每房间一个 /24
 2. Tailscale 客户端：要求用户自装，还是安装器内置安装包
-3. 海外节点放哪（新加坡 / 美西）
+3. ~~海外节点放哪~~ 已定：由管理员指定
