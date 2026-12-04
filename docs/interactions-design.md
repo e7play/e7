@@ -199,9 +199,11 @@ Conversations                    好友 · 全部
 
 ## 7. 分阶段
 
+实现位置：后端全部在 `stoat/crates/services/e7`（一个 crate，模块：commands / routes / systembot / reserved），上游只动了挂载、好友路由放行、保留名检查、徽章位和错误变体；管理员名单目前读环境变量 `E7_ADMINS`（逗号分隔 user id），加到 api 容器的 environment 即可。
+
 | 阶段 | 内容 | 估时 |
 |---|---|---|
-| IF1 | 框架最小集：命令注册 + `/` 补全 + `POST /interactions` + 文本回复；systembot 创建/置顶；`/help` `/node status` | 1–2 周 |
+| IF1 ✅ 2026-12-04 | 框架最小集：命令注册 + `/` 补全（点击插入，方向键导航留到 IF2）+ `POST /interactions` + 文本回复；systembot 启动时创建、加好友自动同意 + 欢迎消息；`/help` `/node status`；保留名规则；端到端冒烟全过 | 实际 1 天 |
 | IF2 | 按钮：components 渲染 + 点击 + 编辑消息；`/node add` 向导；admin 权限 + 审计 | 1 周 |
 | IF3 | select 组件；第三方 bot：`PUT /bots/:id/commands` + interactions_url 回调 + 延后响应编辑 | 2 周 |
 
