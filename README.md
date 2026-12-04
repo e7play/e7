@@ -59,7 +59,7 @@ cd stoat && CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --release -j 5
 # 2. 构建前端
 cd web && npx -y pnpm@11.3.0 install --frozen-lockfile
 (cd packages/solid-livekit-components && pnpm build)
-cd packages/client && npx lingui compile --typescript && node scripts/copyAssets.mjs
+cd packages/client && npx lingui extract && npx lingui compile --typescript && node scripts/copyAssets.mjs   # extract 必须在 compile 前：上游提交的 .po 落后于源码，不 extract 会把消息 id 当文本显示
 printf 'VITE_HOST=localhost:18080\nVITE_API_URL=http://localhost:18080/api\n' > .env
 NODE_OPTIONS=--max-old-space-size=6144 npx vite build
 
