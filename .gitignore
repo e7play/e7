@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+# independent fork repos (own .git) — not submodules
+/stoat/
+/web/
+/desktop/
+/deploy/
