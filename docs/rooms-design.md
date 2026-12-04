@@ -201,7 +201,11 @@ POST   /rooms/:id/rotate-secret    重生成密钥
 | R2 | EasyTier Provider + 桌面端深链 / sidecar / 心跳；真实入网 | 1–2 周 |
 | R3 | Headscale Provider + 频道房间卡片 + 通知 | 1–2 周 |
 
-## 10. 待拍板
+## 10. 管理入口
+
+不做人面板。节点 / 房间 / 公告全部通过 **@systembot**（私信 only）的 slash command + 按钮管理，节点存 `rooms_providers` 集合、运行时热生效；详见 [interactions-design.md](interactions-design.md)。
+
+## 11. 待拍板
 1. 默认 Provider 是 EasyTier 还是 Headscale？两个都开还是先一个？
 2. 公开房间要不要审核 / 举报下架？
 3. 「仅服务器」是否还要支持"某身份组才可加入"？
