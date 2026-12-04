@@ -9,7 +9,7 @@
 - 消息上的 `interactions` 字段只管"允许哪些表情反应"，和命令交互无关 → 新概念用 `components` / `interactions` 端点区分
 - Bot 模型已有 `interactions_url`（老的 HTTP 回调字段），第三方 bot 将来可以复用
 - 没有系统用户；`insert_bot` 公开，启动时可以幂等创建 systembot
-- 和 Bot 开私信：数据库层没有禁止，路由层待实测确认；客户端层面需要放行"给 bot 发消息"的入口
+- 加好友路由**明确拒绝 bot**：`add_friend.rs:22`、`send_friend_request.rs:23`、`remove_friend.rs:21` 都 `return Err(IsBot)` → 对 System 用户要放行
 - 客户端 composer 在 `components/app/interface/channels/text/Composition*.tsx`，目前没有 `/` 补全
 
 ---
@@ -31,8 +31,11 @@
 ## 3. @systembot
 
 - **幂等创建**：服务启动时确保存在 `User{ flags: Bot + System, username: "systembot", display_name: "e7 管家" }` + `Bot{ token: 随机, owner: 系统 }`；ID 固定（用固定 ULID 方便前端识别）
-- **私信 only**：`System` 用户不能被邀请进服务器 / 群组（server join、group add 路由拒绝），不能被关注
-- **客户端置顶**：DM 列表顶部固定一条「e7 管家」（图标 `smart_toy` + 「官方」徽章 + 未读角标）；点击 = `create_direct_message`；首次打开 systembot 发欢迎卡片（按钮：「查看命令」「节点状态」）
+- **私信 only**：`System` 用户不能被邀请进服务器 / 群组（server join、group add 路由拒绝）
+- **不加置顶，走正常好友关系**：管理员在「好友 → 添加好友」里搜 `systembot`，**自动秒同意**（服务端直接写成双向 Friend，不经过 pending）；之后它就出现在好友列表和会话列表里，点开即私信
+- 需要放行三处路由：add_friend / send_friend_request / remove_friend 对 System 用户跳过 IsBot 拒绝；add_friend & send_friend_request 命中 System 时直接互加。block_user 继续拒绝（不能屏蔽官方账号）
+- 身份标识：bot 自带「BOT」标签，再加一个 System 徽章（复用现有 badges 机制），资料页简介写「e7 官方管理助手」
+- 第一次成为好友时发一条欢迎消息（按钮：「查看命令」「节点状态」）
 - **命令权限**：
   - public：`/help` `/room public-list` `/node status`（任何登录用户）
   - admin：`/node add / remove / test / list` `/room list / close` `/announce` `/admin add / remove`
@@ -64,16 +67,15 @@
 
 ## 5. UI
 
-### 5.1 DM 置顶
+### 5.1 加好友
 ```
-Conversations
- ┌──────────────────────────────┐
- │ 🤖 e7 管家           官方  (2) │ ← 固定第一项
- └──────────────────────────────┘
- Direct Messages
-   👤 alice
-   ...
+好友 → 添加好友 → 输入 systembot → 「发送申请」→ 立即显示为已好友
+
+Conversations                    好友 · 全部
+  👤 alice                        🤖 e7 管家  [BOT] [官方]   ← 和普通好友一样
+  🤖 e7 管家            (2)
 ```
+不做置顶、不做特殊入口；它就是一个会自动同意的官方好友。
 
 ### 5.2 composer 的 slash 补全
 ```
@@ -112,12 +114,13 @@ Conversations
 | stoat | `crates/services/systembot/`（新） | systembot 创建/置顶 + 全部命令实现（help / node / room / announce / admin），节点数据存 `rooms_providers` 集合 |
 | stoat | `core/models` messages.rs | `Message.components`（纯追加，serde default） |
 | stoat | `core/database` | `application_commands` / `instance_admins` / `rooms_providers` 集合；`UserFlags::System` |
+| stoat | delta `routes/users/{add_friend,send_friend_request,remove_friend}.rs` | 对 System 用户放行并自动互加好友（各改 2–3 行） |
 | stoat | delta | `POST /channels/:id/interactions`、`GET /bots/:id/commands`、`PUT /bots/:id/commands`；server/group 加入路由拒绝 System 用户 |
 | stoat | delta `routes/mod.rs` + Cargo.toml | 挂载（一行） |
 | web | `components/app/.../Composition*.tsx` | `/` 补全 + 参数输入模式 |
 | web | `components/app/.../Message.tsx` | 渲染 `components`，点击 → POST interaction，loading 态 |
 | web | `src/lib/classes/Message.ts` + `Client.ts` | `components` 字段；`channel.triggerInteraction()` |
-| web | `HomeSidebar.tsx` | 置顶 systembot，放行"给 bot 发消息" |
+| web | 用户资料 / 添加好友弹窗 | 对 System 用户显示「官方」徽章、允许发送申请（现有 UI 对 bot 可能隐藏了加好友按钮，放行即可） |
 
 ---
 
@@ -132,7 +135,8 @@ Conversations
 房间功能（rooms-design.md）的 `/node` `/room` 管理命令全部跑在这套框架上；两者共用 `rooms_providers`。
 
 ## 8. 待拍板
-1. 命令只认 `/`，还是同时兼容 `!`？
-2. systembot 的显示名：「e7 管家」还是别的？
-3. 第三方 bot 开放时间：IF3 立刻做，还是先只给 systembot？
-4. 按钮点击权限：DM 默认双方可点；频道里默认"能看频道即可点"，要不要支持 `allowed_users`？
+已定：命令**只认 `/`**（不兼容 `!`）；systembot **不置顶**，管理员自己加好友（自动同意）。
+
+待定：
+1. 第三方 bot 开放时间：IF3 立刻做，还是先只给 systembot？
+2. 按钮点击权限：DM 默认双方可点；频道里默认"能看频道即可点"，要不要支持 `allowed_users`？
