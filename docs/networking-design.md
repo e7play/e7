@@ -312,6 +312,34 @@ interface PlatformAdapter {
 ### 签名与账号（运营前置条件，和代码无关但要早办）
 Windows EV 证书（1–3 周）、Apple Developer Program（1–2 天，公证要等）、Linux 无。
 
+---
+
+## 18. 社区节点（P1，直接上线；2026-12-05 决定）
+
+**事实**（EasyTier README）：共享节点就是一个普通 `easytier-core` 实例（`sudo easytier-core --network-name X --network-secret X`，无需 IPv4）；任何房间把 `-p tcp://<节点>:11010` 加进 peers 即可，P2P 失败时经它中继。一个节点可同时服务无数房间；节点手里没有房间 secret → 当不了出口、读不到内容。**没有控制面**（与 Headscale 的本质区别），所以可以开放给社区。
+
+### 模型（`rooms_providers` 的子集）
+```
+{ community: true, owner: <user_id>, status: pending | approved | disabled | rejected,
+  type: "easytier", name, region, peers: ["udp://ip:11010", "tcp://ip:11011"],
+  mesh: { network_name: "e7-node-<id>", network_secret: <enc> },   // 我们签发的中继网凭证
+  bandwidth?: "100M", health: { status, latency_ms, geo?, checked_at }, quota: 每用户 ≤ 3 }
+```
+
+### 流程
+1. 贡献者（任何人，私信 @systembot）：`/node offer udp://1.2.3.4:11010 --name 华南-社区A --region cn [--bandwidth 100M]`
+   → 机器人回：node_id、专属 `--network-name e7-node-<id> --network-secret <随机>`、完整命令模板、systemd 一键安装指引（官方有 oneclick 脚本）；状态 `pending`
+2. 管理员：`/node test <id>`（服务器从**同区域**探测点加入该节点做握手，报延迟 + IP 归属）→ `/node approve <id>` / `/node reject <id> [原因]`
+   → 批准后进入该区域 peer 池；**跨区一律拒**（防翻墙 ②）
+3. 运行期：crond 每 5 分钟探测 `approved` 节点，连续 3 次失败 → `disabled` 并私信通知贡献者；`/node update <id> --peers …` 改地址 → 回 `pending`；`/node retire <id>` 下线
+4. 房间 `join bundle`：本区域 `approved && healthy` 的节点，**官方优先**，最多 4 个 peers；房间卡片显示「社区节点 by @xxx」
+
+### 安全与限制
+- 贡献者拿不到任何房间的 name/secret；启动器路由兜底（`13 ④）照常；成员流量由 EasyTier 加密，中继只见元数据（Spike 抓包确认）
+- 中继网凭证由我们签发，轮换官方 mesh secret 即可整体吊销
+- `/node test` 必须在 `approve` 之前成功过（机器人强制）
+- 待拍板：社区节点排行榜 / 展示位；是否要求贡献者实名；每区域社区节点上限
+
 ## 12. 待拍板（剩余）
 1. 子网池：建议 `10.127.0.0/16`，每房间一个 /24
 2. Tailscale 客户端：要求用户自装，还是安装器内置安装包
