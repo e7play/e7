@@ -36,6 +36,8 @@
 
 ## 3. 组网层抽象
 
+> 详细设计已独立成文：[networking-design.md](networking-design.md)（Provider trait、EasyTier / Headscale 流程、桌面端 join 协议、Spike 清单）。下面是摘要。
+
 ```rust
 // crates/services/rooms/src/provider/mod.rs
 #[async_trait]
