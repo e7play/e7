@@ -249,6 +249,27 @@ runtime_history { 同上 + replaced_at }   // 可回滚
 
 启动器自身更新走 electron-updater（独立于运行时清单）；清单接口可加 `min_launcher` 做启动器最低版本提示（后续）。
 
+---
+
+## 16. Linux 优先：平台矩阵与权限模型（2026-12-04 决定，开发机是 Arch Linux）
+
+支持顺序：**Linux（开发机 + 第一批用户）→ Windows（大众玩家）→ macOS 占位**。所有 sidecar / 权限 / 打包逻辑从第一天就按两套平台写，不能先 Windows 再补。
+
+| | Linux | Windows |
+|---|---|---|
+| TUN 权限 | `/dev/net/tun` + `CAP_NET_ADMIN`：给 `easytier-core` 二进制 `setcap cap_net_admin,cap_net_raw+eip`（**每个版本一次**），之后普通用户直接跑。首次授权用 `pkexec` 跑我们带 polkit 策略的小 helper（deb / flatpak 安装时带 .policy）；无 polkit 环境（zip 手动安装）退化为一次性 `sudo setcap` 提示 | wintun 驱动安装，UAC 一次 |
+| Tailscale | 发行版包（Arch：`pacman -S tailscale` + `systemctl enable --now tailscaled`）。我们**只检测不安装**：`tailscale` CLI 存在且 `tailscale status` 能连上 daemon；缺了给发行版指引；daemon 没起来提示 `systemctl` 命令 | 官方 MSI 静默安装（管理员） |
+| 运行时清单 | EasyTier：官方 `easytier-linux-x86_64-vX.zip`，kind `zip`，解压到 `~/.e7/runtime/easytier/<ver>/` + chmod + setcap；Tailscale：kind `system`（不下载） | EasyTier `zip`；Tailscale `msi` |
+| 路由兜底 | `ip route show table all` / `easytier-cli route` | `route print` / `easytier-cli route` |
+| 启动器打包 | for-desktop 现成 maker：**deb / flatpak**；Arch 用 PKGBUILD 或 zip + 手装 `.desktop` | squirrel（安装包 + 自动更新） |
+| 深链 `e7://` | `.desktop` 里 `x-scheme-handler/e7=`（deb / flatpak 自动；手动安装要自己写） | 注册表（`setAsDefaultProtocolClient`） |
+| 启动器自动更新 | Linux 先不做（electron-updater 对 deb / AppImage 支持有限），走包管理 | squirrel 自动更新 |
+
+### 开发与测试约束
+- 开发沙箱**没有 `/dev/net/tun`**：真实组网（打洞、中继、广播、游戏联机）必须在正常 shell 里由你实测；我这边用 `easytier-core --no-tun` 验证 peer 握手与 `easytier-cli` 解析
+- CI：Headscale 可在本机 Docker 跑；EasyTier 公共节点也可本地起 `--no-tun` 做协议级测试
+- 每条 Linux 特有路径（setcap / polkit / tailscaled 检测 / .desktop）都要有对应 Windows 实现，用一个 `PlatformAdapter` 抽象：`installRuntime()` / `ensurePrivilege()` / `detectTailscale()` / `registerDeepLink()` / `readRoutes()`
+
 ## 12. 待拍板（剩余）
 1. 子网池：建议 `10.127.0.0/16`，每房间一个 /24
 2. Tailscale 客户端：要求用户自装，还是安装器内置安装包
