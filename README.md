@@ -75,7 +75,18 @@ docker compose -f docker-compose.local.yml up -d
 node smoke.mjs
 ```
 
-打开 http://localhost:18080 注册即可。停止：`docker compose -f docker-compose.local.yml down`（加 `-v` 清数据）。
+打开 http://localhost:18080 注册即可。
+
+### e7 环境变量（`deploy/e7.env`，api 容器读取）
+
+| 变量 | 作用 |
+|---|---|
+| `E7_ADMINS` | 管理员的 user id，逗号分隔；只有他们能执行 `/node add / approve …` 和 `/runtime …` |
+| `E7_SECRET_KEY` | 32 字节 base64，加密 Headscale api key / 网络密钥；不设则每次启动随机（本地开发可接受） |
+| `E7_DEFAULT_REGION` | 新房间默认区域，默认 `cn` |
+| `E7_GEO_URL` | `/node test` 的 IP 归属查询模板，默认 ip-api.com |
+
+改完 `docker compose -f docker-compose.local.yml up -d api`。管理员账号：先在网页注册，把 user id 写进 `E7_ADMINS`，然后加好友 `systembot`，私信里 `/node add easytier …`。停止：`docker compose -f docker-compose.local.yml down`（加 `-v` 清数据）。
 
 文件说明：`deploy/docker-compose.local.yml`（本地全栈编排，基础设施端口只绑 127.0.0.1）、`deploy/Dockerfile.local` + `build-local-images.sh`（薄镜像打包）、`deploy/run-local.sh`（在宿主机直接跑二进制的替代方案，需要 `REDIS_URI`）。
 
