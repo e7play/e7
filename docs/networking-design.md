@@ -228,7 +228,7 @@ runtime_history { 同上 + replaced_at }   // 可回滚
 /runtime list                        # 表格 + [测试下载] [回滚]
 /runtime rollback easytier
 ```
-服务端校验：URL 域名白名单（github.com/EasyTier/EasyTier/releases、pkgs.tailscale.com、tailscale.com）；sha256 格式；可选 HEAD 可达性检查；机器人回显哈希前 12 位供核对。
+服务端校验：URL 域名白名单（可用环境变量 `E7_RUNTIME_URL_EXTRA` 追加镜像前缀，如 ghfast.top——安全前提是哈希从官方 release 页抄、启动器校验；GitHub 的 release API 会给出每个资产的 `digest: sha256:…`，可直接核对；github.com/EasyTier/EasyTier/releases、pkgs.tailscale.com、tailscale.com）；sha256 格式；可选 HEAD 可达性检查；机器人回显哈希前 12 位供核对。
 
 ### 启动器更新流程
 ```
@@ -289,6 +289,7 @@ runtime_history { 同上 + replaced_at }   // 可回滚
 | 自动更新 | 先走包管理 | squirrel | electron-updater（macOS 是三者里支持最好的） |
 
 ### 对清单与命令的影响
+- **EasyTier 官方 release 没有 macOS 资产**（2026-12 核对 v2.6.4：只有 linux / windows 等），macOS 的运行时要么我们自己从源码构建（LGPL 允许，产物放我们自己的域名并加进白名单），要么用社区构建 + 官方无哈希时的签名校验；P3 决定
 - `runtimes.platform` 取值固定为：`linux-x86_64` / `linux-aarch64` / `win32-x86_64` / `darwin-x86_64` / `darwin-arm64`
 - `/runtime set` 按 `--platform` 逐条录；同名的 `min_version` 全平台一致
 - Tailscale 在 Linux 和 macOS 都是 `kind: system`：启动器只做"已安装 + daemon 可达"检测，缺了给对应指引
