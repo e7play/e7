@@ -45,7 +45,31 @@ scripts/sync-upstreams.sh --rebase   # 同上，并把每个仓库的 e7 rebase 
 
 rebase 冲突时脚本会停下，解决后在该仓库执行 `git rebase --continue`，再重跑脚本。
 
-## 构建
+## 本地跑起来（不用先 fork）
+
+基础设施跑 Docker，编出来的 Stoat 服务直接在宿主机运行，前端用 nginx 从同一个源提供：
+
+```bash
+# 1. 编译后端（首次 10–25 分钟；跳过 fat LTO、限 5 并发以免吃光内存）
+cd stoat && CARGO_HOME=../.cargo-home CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --release -j 5
+
+# 2. 构建前端
+cd web && npx -y pnpm@11.3.0 install --frozen-lockfile
+(cd packages/solid-livekit-components && pnpm build)
+(cd packages/client && npx lingui compile --typescript && printf 'VITE_HOST=localhost:18080\nVITE_API_URL=http://localhost:18080/api\n' > .env && NODE_OPTIONS=--max-old-space-size=6144 npx vite build)
+
+# 3. 配置 + 起基础设施（mongo / redis / rabbit / minio / livekit / caddy / web）
+cd deploy && printf 'y\nn\nn\n' | ./generate_config.sh localhost
+sed -i 's#https://localhost#http://localhost:18080#g; s#wss://localhost#ws://localhost:18080#g' Revolt.toml stoat.json
+docker compose -f docker-compose.local.yml up -d
+
+# 4. 起 8 个 Stoat 服务（读 ./Revolt.toml + secrets.env，数据库等地址已指向 127.0.0.1）
+./run-local.sh          # 日志在 deploy/logs/，停止用 ./stop-local.sh
+```
+
+打开 http://localhost:18080 ，注册 / 登录即可。细节见 `deploy/run-local.sh` 顶部的注释。
+
+## 构建（打包镜像）
 
 见 [docs/PLAN.md §1.4 自编译构建链](docs/PLAN.md)。要点：
 

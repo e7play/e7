@@ -3,6 +3,13 @@ node_modules/
 .env.*
 !.env.example
 
+# local caches
+/.cargo-home/
+/.npm-cache/
+/.pnpm-store/
+/.pnpm-home/
+/.docker-config/
+
 # independent fork repos (own .git) — not submodules
 /stoat/
 /web/
