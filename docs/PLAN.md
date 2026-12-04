@@ -73,7 +73,7 @@ Discord 的功能面非常大（文字、语音、视频、屏幕共享、线程
 
 | 环节 | 做法 | 实测踩坑 |
 |---|---|---|
-| 后端 | Rust 1.92（`rust-toolchain.toml`），`cargo build --release`，按 `Dockerfile` 打包 8 个服务（delta / bonfire / autumn / january / gifbox / crond / pushd / voice-ingress），LiveKit 用官方 fork 镜像 | **尚未实测**（本轮只验证了前端）；预估冷编译 15–30 分钟，CI 用 cargo-chef / sccache |
+| 后端 | **已实测通过**：Rust 1.92（必须，`rust-toolchain.toml` 钉死；宿主机 1.100 编不过它用的老 redis-rs fork），`cargo build --locked --release`，894 个 crate，`-j 5` + 关 LTO（`CARGO_PROFILE_RELEASE_LTO=false`）约 15 分钟、峰值约 4 GB 内存；产物是动态链接 Arch glibc 2.44 / OpenSSL 4 的二进制，用 `deploy/build-local-images.sh` 在 `archlinux:base` 上打成 `e7/*:local` 薄镜像（需 dav1d / openssl / lcms2 / brotli / zstd） | ① 沙箱里宿主机进程活不过单次命令，服务必须进容器；② `redis_kiss`（presence）自己读 `REDIS_URI`，镜像里已设 `redis://redis`；③ 9000 端口被占，MinIO 映射到 19000；④ CI 应改用上游多阶段 Dockerfile 在容器内编译（Debian 基础镜像，可复现），薄镜像只做本地开发 |
 | 前端依赖 | Node 26 + pnpm 11（`packageManager` 锁死，低版本拒绝安装），`pnpm install --frozen-lockfile` | npm 缓存指向只读路径会 EROFS，用 `npm_config_cache` 指到工作区 |
 | 前端子模块 | `solid-livekit-components` 必须先 `tsup` 构建，否则 vite 报 Failed to resolve entry | 品牌资源子模块在 `git.stoatinternal.com`（`update = none`）拿不到，**必须换成自有 `packages/client/assets`**，缺一张图构建就失败 |
 | 代码生成 | `panda codegen`（prepare 自动跑）；`lingui compile --typescript` | 必须加 `--typescript`，默认 CJS 输出让 Rollup 报 "messages" is not exported；自带 `zh-Hans` / `zh-Hant` 翻译 |
@@ -329,7 +329,7 @@ GET  /mods?game=    POST /mods/:ns/:name/versions    GET /thunderstore/c/communi
 ### 路线 B：基于 Stoat 自编译的里程碑（推荐）
 | 阶段 | 时长 | 产出 |
 |---|---|---|
-| B0 Spike | 2 周 | 从源码编译全部服务并跑通（替换官方镜像）；for-web 自编译跑通并换品牌；语音 / 通知 / 中文实测；写 ADR-001 定稿 |
+| B0 Spike | 2 周 | ✅ 从源码编译全部服务并跑通（2026-12-04：Rust 1.92 编译 15 分钟，8 服务 + 前端 + 基础设施全部本地跑通，注册 / 发消息 / 传文件 / WebSocket 验证通过）；⏳ 语音 / 通知 / 中文实测；⏳ ADR-001 定稿 |
 | B1 文字上线 | 2–3 周 | 品牌、中文补全、注册策略、国内服务器与备案、备份；CI 产出我们自己的镜像 |
 | B2 Mod 中心（原生） | 4 周 | `crates/services/e7` mods 模块：Thunderstore 兼容 API、上传 / 审核、MinIO 存储；for-web 新增 Mod 中心页面；发布 → 频道系统消息 |
 | B3 开黑房间（原生） | 4 周 | rooms 模块：Room ↔ 语音频道、EasyTier 配置下发、心跳事件经 bonfire 扇出；for-web 房间卡片 / 页面 |

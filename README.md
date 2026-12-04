@@ -47,27 +47,37 @@ rebase 冲突时脚本会停下，解决后在该仓库执行 `git rebase --cont
 
 ## 本地跑起来（不用先 fork）
 
-基础设施跑 Docker，编出来的 Stoat 服务直接在宿主机运行，前端用 nginx 从同一个源提供：
+已验证可行的最短路径（2026-12-04）：**宿主机编译 Rust，前端和 8 个服务都跑在 Docker 里**，全部走 http://localhost:18080 。
 
 ```bash
-# 1. 编译后端（首次 10–25 分钟；跳过 fat LTO、限 5 并发以免吃光内存）
-cd stoat && CARGO_HOME=../.cargo-home CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --release -j 5
+# 0. Rust 工具链：仓库钉死 1.92.0（rust-toolchain.toml），系统 Rust 版本太高会编不过
+#    有 rustup 的话会自动切换；没有就：curl https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.92.0
+
+# 1. 编译后端（约 15 分钟；关 LTO、限 5 并发，峰值约 4 GB 内存）
+cd stoat && CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --release -j 5
 
 # 2. 构建前端
 cd web && npx -y pnpm@11.3.0 install --frozen-lockfile
 (cd packages/solid-livekit-components && pnpm build)
-(cd packages/client && npx lingui compile --typescript && printf 'VITE_HOST=localhost:18080\nVITE_API_URL=http://localhost:18080/api\n' > .env && NODE_OPTIONS=--max-old-space-size=6144 npx vite build)
+cd packages/client && npx lingui compile --typescript && node scripts/copyAssets.mjs
+printf 'VITE_HOST=localhost:18080\nVITE_API_URL=http://localhost:18080/api\n' > .env
+NODE_OPTIONS=--max-old-space-size=6144 npx vite build
 
-# 3. 配置 + 起基础设施（mongo / redis / rabbit / minio / livekit / caddy / web）
-cd deploy && printf 'y\nn\nn\n' | ./generate_config.sh localhost
+# 3. 配置 + 基础设施（mongo / redis / rabbit / minio / livekit / caddy / web）
+cd ../../deploy && printf 'y\nn\nn\n' | ./generate_config.sh localhost
 sed -i 's#https://localhost#http://localhost:18080#g; s#wss://localhost#ws://localhost:18080#g' Revolt.toml stoat.json
 docker compose -f docker-compose.local.yml up -d
 
-# 4. 起 8 个 Stoat 服务（读 ./Revolt.toml + secrets.env，数据库等地址已指向 127.0.0.1）
-./run-local.sh          # 日志在 deploy/logs/，停止用 ./stop-local.sh
+# 4. 把编好的二进制打成镜像并启动 8 个 Stoat 服务
+./build-local-images.sh && docker compose -f docker-compose.local.yml up -d
+
+# 5. 冒烟测试：注册 → 建服 → 发消息 → 传文件 → 改头像
+node smoke.mjs
 ```
 
-打开 http://localhost:18080 ，注册 / 登录即可。细节见 `deploy/run-local.sh` 顶部的注释。
+打开 http://localhost:18080 注册即可。停止：`docker compose -f docker-compose.local.yml down`（加 `-v` 清数据）。
+
+文件说明：`deploy/docker-compose.local.yml`（本地全栈编排，基础设施端口只绑 127.0.0.1）、`deploy/Dockerfile.local` + `build-local-images.sh`（薄镜像打包）、`deploy/run-local.sh`（在宿主机直接跑二进制的替代方案，需要 `REDIS_URI`）。
 
 ## 构建（打包镜像）
 
