@@ -201,6 +201,10 @@ PUT /rooms/:id/members/@me/heartbeat     { state, virtual_ip, peers: [{ user, vi
 - **Headscale：不建议，而且按第 13 节应该是禁止**。成员的 Tailscale 会信任 `--login-server` 指向的那个控制面：它能推任意路由（包括 0.0.0.0/0）、踢人、下发 DERP 配置。让用户把自己的 Headscale 绑进来，等于让所有成员信任一个我们审计不了的控制面——既是安全问题（恶意控制面 = 成员机器被当出口 / 被监听），也是合规问题（控制面在境外就是现成的跨境信道）。此外还有：我们要存用户的 API key、服务端要去请求用户给的 URL（SSRF）、各版本策略接口不一致、成员体验无法保证。
 - **EasyTier：可以做"社区节点"，但只能当中继**。EasyTier 没有控制面，节点只是会合 / 中继；网络由我们生成的 name + secret 决定，恶意节点最多做流量分析和阻断，不能推路由。所以风险小得多。条件：同区域、管理员审批、只出现在 `peers` 列表里、第 13 节第 4 条的路由兜底照样生效。v1 不开放，v2 用 `/node add --community` 加。
 
+### 评估过但不采用：Tailscale 官方控制面
+
+用 login.tailscale.com 代替自建 Headscale（API 发 auth key / 打 tag / 写 ACL）技术上可行，但：控制面与 DERP 在境外（违反第 13 节 ③，国内可用性差）；成员机器成为我们 tailnet 的设备（免费 3 用户 / 100 设备，之后按用户计费，成本模型不成立）；成员机器元数据上报境外控制台；所有房间挤在一个 tailnet、我们是全体玩家的管理员。Tailscale 路线固定为**自建 Headscale（国内 + 海外各一套）**。对想用自己 Tailscale 的玩家不提供编排，最多提供"手动模式"指引。
+
 已定：默认 EasyTier；国内 + 海外双区域部署；进入房间提示下载。
 
 ## 12. 待拍板（剩余）
