@@ -253,7 +253,7 @@ runtime_history { 同上 + replaced_at }   // 可回滚
 
 ## 16. Linux 优先：平台矩阵与权限模型（2026-12-04 决定，开发机是 Arch Linux）
 
-支持顺序：**Linux（开发机 + 第一批用户）→ Windows（大众玩家）→ macOS 占位**。所有 sidecar / 权限 / 打包逻辑从第一天就按两套平台写，不能先 Windows 再补。
+支持顺序：**Linux（开发机 + 第一批用户）→ Windows（大众玩家）→ macOS**（三平台完整方案见第 17 节）。所有 sidecar / 权限 / 打包逻辑从第一天就按两套平台写，不能先 Windows 再补。
 
 | | Linux | Windows |
 |---|---|---|
@@ -269,6 +269,48 @@ runtime_history { 同上 + replaced_at }   // 可回滚
 - 开发沙箱**没有 `/dev/net/tun`**：真实组网（打洞、中继、广播、游戏联机）必须在正常 shell 里由你实测；我这边用 `easytier-core --no-tun` 验证 peer 握手与 `easytier-cli` 解析
 - CI：Headscale 可在本机 Docker 跑；EasyTier 公共节点也可本地起 `--no-tun` 做协议级测试
 - 每条 Linux 特有路径（setcap / polkit / tailscaled 检测 / .desktop）都要有对应 Windows 实现，用一个 `PlatformAdapter` 抽象：`installRuntime()` / `ensurePrivilege()` / `detectTailscale()` / `registerDeepLink()` / `readRoutes()`
+
+---
+
+## 17. 全桌面平台矩阵：Linux / Windows / macOS（2026-12-04 决定）
+
+三个平台**从第一天都按完整方案设计**（macOS 不再是占位），实现顺序 Linux → Windows → macOS 由 `PlatformAdapter` 保证不会互相污染。SteamOS / Steam Deck 见末尾。
+
+| | Linux | Windows | macOS |
+|---|---|---|---|
+| TUN 机制 | `/dev/net/tun` + `CAP_NET_ADMIN` | wintun 驱动 | 内核 `utun`，但**创建 utun 需要 root**，没有 Linux 那种文件 capability |
+| EasyTier 提权 | `setcap` 一次（每版本）+ `pkexec`/sudo 授权 | 驱动安装，UAC 一次 | 两条路：**A. 特权 helper**（`SMAppService` / `SMJobBless` 装一个 launchd 守护进程，管理员密码一次，之后 launcher 通过 XPC 让它启停 `easytier-core`）——不需要 App Store 权限，Developer ID 签名 + 公证即可；**B. Network Extension**（把 EasyTier 核心做成 PacketTunnelProvider）——体验最好，但要 Apple 开发者计划的 Network Extension 权限（$99/年 + 审核），排到后期。**v1 走 A** |
+| Tailscale | 发行版包 + `tailscaled`，只检测 | 官方 MSI，静默安装 | 官方 App（App Store 或独立 pkg，本身就是 Network Extension），**只检测**；CLI 在 `/Applications/Tailscale.app/Contents/MacOS/Tailscale`，需要用户在 App 里"Install CLI"或我们用完整路径调用 |
+| 运行时清单 | EasyTier `linux-x86_64` / `linux-aarch64` zip + setcap；Tailscale `kind: system` | EasyTier `windows-x86_64` zip；Tailscale `msi` | EasyTier `macos-aarch64` / `macos-x86_64` zip（`kind: zip`，无 setcap，提权交给 helper）；Tailscale `kind: system` |
+| 路由兜底 | `ip route` | `route print` | `netstat -rn` |
+| 启动器打包 | deb / flatpak（for-desktop 现成 maker） | squirrel 安装包 + 自动更新 | **maker-zip（现成）+ 加 maker-dmg**；electron-updater 在 macOS 可用（zip + latest-mac.yml） |
+| 深链 `e7://` | `.desktop` `x-scheme-handler` | 注册表 | `Info.plist` `CFBundleURLTypes`（packagerConfig.extendInfo 声明，`setAsDefaultProtocolClient` 才生效） |
+| 签名 / 信任 | 不需要（Flatpak 走 Flathub 签名） | **EV/OV 代码签名证书**，否则 SmartScreen 拦 | **Developer ID + 公证（notarization）**，$99/年；不签的话用户要手动绕 Gatekeeper，而且 helper 安装会失败 |
+| 自动更新 | 先走包管理 | squirrel | electron-updater（macOS 是三者里支持最好的） |
+
+### 对清单与命令的影响
+- `runtimes.platform` 取值固定为：`linux-x86_64` / `linux-aarch64` / `win32-x86_64` / `darwin-x86_64` / `darwin-arm64`
+- `/runtime set` 按 `--platform` 逐条录；同名的 `min_version` 全平台一致
+- Tailscale 在 Linux 和 macOS 都是 `kind: system`：启动器只做"已安装 + daemon 可达"检测，缺了给对应指引
+
+### `PlatformAdapter` 接口（启动器内部）
+```ts
+interface PlatformAdapter {
+  installRuntime(manifest): Promise<RuntimeInstall>;   // 下载 / 校验 / 解压或安装
+  ensurePrivilege(binary): Promise<void>;               // Linux setcap+pkexec | Windows 驱动 | macOS helper 安装/启动
+  detectTailscale(): Promise<{ cli: string; daemon: boolean; version?: string }>;
+  startSidecar(room, bundle): Promise<SidecarHandle>;   // macOS 经 XPC 让 helper 起进程
+  stopSidecar(handle): Promise<void>;
+  readRoutes(): Promise<RouteEntry[]>;                   // 第 13 节路由兜底
+  registerDeepLink(scheme): Promise<void>;
+}
+```
+
+### SteamOS / Steam Deck（Arch 不可变根）
+只能装 Flatpak；Flatpak 内拿不到 `CAP_NET_ADMIN`，也装不了 Tailscale → **组网功能不可用**，启动器在 Deck 上退化为纯聊天客户端 + 房间"手动模式"指引。文档与商店页要明说。
+
+### 签名与账号（运营前置条件，和代码无关但要早办）
+Windows EV 证书（1–3 周）、Apple Developer Program（1–2 天，公证要等）、Linux 无。
 
 ## 12. 待拍板（剩余）
 1. 子网池：建议 `10.127.0.0/16`，每房间一个 /24
