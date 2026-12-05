@@ -25,3 +25,4 @@ node_modules/
 /vm/*.qcow2
 /vm/.installed
 /vm/download.log
+/deploy/runtime/
