@@ -20,3 +20,5 @@ node_modules/
 /.pw-*.png
 /dist/
 /.scratch-research/
+/run/
+run-desktop.sh
