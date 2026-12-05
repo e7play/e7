@@ -6,8 +6,8 @@
 
 | 文件 | 说明 |
 |---|---|
-| `e7-linux-x64-1.6.0.zip` | 解压后 `./e7` 直接运行 |
-| `e7-win32-x64-1.6.0-portable.zip` | 解压后 `e7.exe` 直接运行（便携版，无安装器、无自动更新） |
+| `e7-linux-x64-1.7.0.zip` | 解压后 `./e7` 直接运行 |
+| `e7-win32-x64-1.7.0-portable.zip` | 解压后 `e7.exe` 直接运行（便携版，无安装器、无自动更新） |
 
 两个包都**默认连接 `http://localhost:18080`**（本地实例）。指向别的实例：设置环境变量 `E7_WEB_URL=https://你的域名` 再启动（启动器读运行时环境变量，不用重新打包）。
 
@@ -34,7 +34,12 @@ npx electron-forge package --platform=win32 --arch=x64 # Windows 便携目录 �
 - 代码签名：Windows EV/OV 证书，否则 SmartScreen 拦；macOS 需 Developer ID + 公证
 - 自动更新：squirrel + GitHub Releases；便携版没有
 
-## 还没进去的
+## 组网 sidecar（1.7.0 起）
 
-- 组网 sidecar（EasyTier 运行时下载 / setcap / 起进程 / 心跳 / 路由兜底）——下一个里程碑
+「加入组网」→ 桌面端主进程：拉 `/e7/runtime/manifest` → 下载 EasyTier（sha256 校验）→ 解压到 `~/.e7/runtime/easytier/<版本>/` → Linux 首次 `pkexec setcap cap_net_admin,cap_net_raw+eip`（每版本一次，会弹认证）→ 起 `easytier-core` → 状态经 IPC 回传页面（每 30 秒心跳到 `/rooms/:id/members/@me/heartbeat`）→ 每 30 秒检查该 TUN 接口上是否出现房间 /24 之外的路由，有则杀掉（防跨境）。离开 / 退出应用时结束进程。
+`e7://room/<id>/join` → 网页路由 `/room/:id/join` 自动走同一条路。浏览器里「加入组网」退化为显示命令。
+沙箱/无 TUN 环境可用 `E7_SKIP_CAP=1` 跳过提权（仅供测试）。
+
+## 还没进去的
+- 成员列表的 ping / 直连-中继（需要解析 easytier-cli 输出）、Windows 的路由兜底、Headscale（P2）
 - macOS：icon.icon 没生成
