@@ -388,29 +388,32 @@ printf 'E7_SECRET_KEY=%s\nE7_ADMINS=\nE7_DEFAULT_REGION=cn\nE7_RUNTIME_URL_EXTRA
 
 ### 5.4 Dokploy 部署（Traefik 负责 TLS，Caddy 只做站内路由）
 
-Dokploy 的 Compose 类型应用用 **Traefik 标签**配域名、把界面里填的变量写进 compose 目录的 `.env`，所以用 `deploy/docker-compose.dokploy.yml`（与生产版的差别：Caddy 不发布端口、挂 Traefik 标签并加入 `dokploy-network`；LiveKit 媒体端口照常发布；Headscale 走 `hs.<域名>`）。
+Dokploy 的 Compose 类型应用用 **Traefik 标签**配域名、把界面里填的变量写进 `code/.env`；**每次 Deploy 都会重建 `code/` 目录**（只保留它自己写的 docker-compose.yml 和 .env），所以配置与数据必须放在 `code/` 的上一级，compose 里所有挂载/ env_file 都以 `E7_DIR` 开头。用 `deploy/docker-compose.dokploy.yml`。
 
-1. **镜像**：默认用 GitHub Actions 推到 GHCR 的 `ghcr.io/e7play/e7/*`（§3.4，先在 GitHub 启用 Actions / 禁用上游 workflows；私有 package 要在服务器 `docker login ghcr.io`）。没有 CI 时本机构建后推送：
+1. **镜像推到仓库**（本机构建好之后）或直接用 GitHub Actions 产物（§3.4）：
    ```bash
-   cd deploy && docker login ghcr.io
-   ./push-images.sh ghcr.io/e7play/e7 2026-12-06       # 8 个后端镜像 + web（nginx 版）
+   cd deploy && docker login ghcr.io && ./push-images.sh ghcr.io/<你的组织>/e7 <tag>
    ```
-2. **配置包**：`./generate_config.sh 你的域名`（HTTPS）→ 按格式写 `e7.env` → `.env.web` 里 `HOSTNAME=:80`（TLS 由 Traefik 终止）→ `./make-config-bundle.sh` 得到 `e7-config.tar.gz`。
+2. **配置包**：`./generate_config.sh 你的域名`（HTTPS）→ 写 `e7.env`、`Revolt.toml` 的 `[api.smtp]`（§4.1）→ `.env.web` 改 `HOSTNAME=:80`（TLS 由 Traefik 终止）→ `./make-config-bundle.sh` 得到 `e7-config.tar.gz`。
 3. **Dokploy**：Project → New → **Docker Compose**，粘贴 `docker-compose.dokploy.yml` 全文；Environment 里填：
    | 变量 | 值 |
    |---|---|
    | `STOAT_DOMAIN` | 你的域名（Traefik Host 规则 + 网络别名） |
-   | `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/e7play/e7` / `latest` 或某个完整 sha（§3.4） |
-   | `E7_WEB_IMAGE` | `ghcr.io/e7play/e7/web:latest`（或 `:<sha>`） |
-   | `E7_GIFBOX_API_KEY` | 可选，Gifbox API key（注入 web 容器） |
+   | `E7_DIR` | `/etc/dokploy/compose/<项目>/<应用>`（**code/ 的上一级**，配置和数据都放这里） |
+   | `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/<组织>/e7` / tag |
+   | `E7_WEB_IMAGE` | `ghcr.io/<组织>/e7/web:<tag>` |
    | `LIVEKIT_TCP_PORT` / `LIVEKIT_UDP_RANGE` | 7881 / 50000-50100 |
    | `COMPOSE_PROFILES` | 需要 Headscale 时填 `headscale`（并把 `hs.<域名>` 解析到服务器） |
-4. **上传配置**：把 `e7-config.tar.gz` 解到 compose 目录（SSH/SFTP：`/etc/dokploy/compose/<项目>/<应用>/`，`tar xzf e7-config.tar.gz -C …`）。首次 Deploy 后目录若不存在，先 Deploy 一次生成目录再上传、再 Deploy。运行时文件（`secrets.env`、`e7.env`、`.env.web`）放这里，**不要**放进 Dokploy 的 Environment。
+4. **上传配置**（SSH，Dokploy 的应用名目录下）：
+   ```bash
+   ssh -p <端口> root@服务器 'mkdir -p /etc/dokploy/compose/<项目>/<应用> && tar xzf - -C /etc/dokploy/compose/<项目>/<应用>' < deploy/e7-config.tar.gz
+   ```
+   **不要解到 `code/`**——下次 Redeploy 会被清掉。运行时文件（`secrets.env`、`e7.env`、`.env.web`）放这里，不要放进 Dokploy 的 Environment。
 5. **防火墙**：放行 80/443（Traefik）、7881/tcp、50000-50100/udp（LiveKit 媒体）；Headscale 再加 3478/udp。
 6. **域名**：DNS 指到服务器；Traefik 自动签发 Let's Encrypt（首次签发要几十秒）。
-7. 之后按 §5.3 检查单走：注册管理员 → `E7_ADMINS`（改 compose 目录里的 `e7.env` 后 Redeploy）→ 加好友 systembot → 登记节点/运行时。
+7. 之后按 §5.3 检查单走：注册管理员 → `E7_ADMINS`（改 `E7_DIR/e7.env` 后 Redeploy）→ 加好友 systembot → 登记节点/运行时。
 
-数据在 compose 目录的 `./data/`（mongo / rabbit / minio / caddy / headscale），备份见 §6.2；Dokploy 的"删除应用"会删掉整个目录，升级只 Redeploy。**升级镜像**：用 `latest` 时 Redeploy 不会重新拉取已存在的 tag，先到 compose 目录 `docker compose pull`（或把 `E7_IMAGE_TAG` / `E7_WEB_IMAGE` 改成新 sha 再 Redeploy，推荐）。
+数据在 `E7_DIR/data/`（mongo / rabbit / minio / caddy / headscale），备份见 §6.2；Dokploy 的"删除应用"会删掉整个目录，升级只 Redeploy。
 
 ### 5.3 首次上线检查单（管理员 + 组网）
 
