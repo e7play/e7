@@ -253,6 +253,20 @@ printf 'y\n' | ./generate_config.sh your.domain   # 1) 放在另一个反向代�
 
 ---
 
+### 4.9 `.env.production`（生产 compose 插值变量，`deploy/docker-compose.prod.yml`）
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `STOAT_DOMAIN` | （必填） | 你的域名；compose 网络里把它别名到 caddy（Revolt.toml 的 `https://域名` 回调才能通），由 `generate_config.sh` 写入 |
+| `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `e7` / `local` | 8 个后端镜像 `${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}` |
+| `E7_WEB_IMAGE` | `e7/web:local` | 前端镜像（`./prod.sh build web` 构建） |
+| `HTTP_PORT` / `HTTPS_PORT` | 80 / 443 | Caddy 对外端口（LiveKit UDP 段须与 livekit.yml 一致） |
+| `LIVEKIT_TCP_PORT` / `LIVEKIT_UDP_RANGE` | 7881 / 50000-50100 | LiveKit 媒体端口 |
+| `COMPOSE_PROFILES` | （空） | 设为 `headscale` 启用自建 Tailscale 控制面（§8） |
+| `HEADSCALE_STUN_PORT` | 3478 | Headscale STUN UDP 端口 |
+
+机密不在这里：`secrets.env`（所有 Rust 服务）、`e7.env`（api）、`.env.web`（caddy 的 HOSTNAME）。模板：`deploy/.env.production.example`。
+
 ## 5. 部署步骤
 
 ### 5.1 本地开发（已验证路径，根 README「本地跑起来」）
@@ -294,16 +308,23 @@ ufw allow ssh && ufw allow http && ufw allow https && ufw allow 7881/tcp && ufw 
 ufw default deny && ufw enable
 ```
 
-**当前仓库状态（如实说明）**：没有一份可直接 `up` 的 e7 生产 compose。`compose.yml` 指向官方镜像（没有 e7 crate），`docker-compose.local.yml` 是本机开发版。生产上线要做的具体改动——复制 `docker-compose.local.yml` 为 `docker-compose.prod.yml` 并：
+**生产 compose 已就位：`deploy/docker-compose.prod.yml`**（项目名 `e7`，变量来自 `deploy/.env.production`）。它相对本地版的差异：Caddy 发布 80/443(+udp) 并用 `.env.web` 的 `HOSTNAME=https://域名` 自动 TLS；LiveKit 只发布 7881/tcp + UDP 段（信令走 Caddy `/livekit`）；web 用独立镜像 `deploy/Dockerfile.web`（nginx + 构建好的 dist，不挂源码目录）；数据库/Redis/Rabbit/MinIO 不发布端口；8 个服务镜像由 `${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}` 决定；Headscale 作为可选 profile；Caddyfile 已含 `/runtime*` 路由并加载 `deploy/caddy/*.caddy` 片段。操作顺序：
 
-1. `caddy`：`ports` 改为 `"80:80"`、`"443:443"`、`"443:443/udp"`；删掉 `environment.HOSTNAME: :80`，改用 `env_file: .env.web`（`generate_config.sh 你的域名` 会写入 `HOSTNAME=https://你的域名`，caddy 据此自动 TLS）；挂载 `./Caddyfile`，并按需把 `/runtime*` 路由从 `Caddyfile.local` 拷过去（否则桌面端下载不到运行时）。网络别名 `${STOAT_DOMAIN:-caddy}` 需要根目录 `.env` 的 `STOAT_DOMAIN=你的域名`。
-2. `livekit`：`7881` 改成 `"7881:7881"`（去掉 127.0.0.1），UDP 段保持；`livekit.yml` 的 `use_external_ip: true` 不要改。
-3. `web`：把 `nginx:1.27-alpine` + bind mount 换成自己构建的镜像（`FROM nginx:1.27-alpine` + `COPY dist/ /usr/share/nginx/html` + `nginx.local.conf`），别在生产机上挂源码目录。
-4. 8 个 `e7/*:local` 改成推到镜像仓库的 tag（如 `ghcr.io/<你>/e7-api:<版本>`）；按 §3.1 的说明，生产镜像应改用上游多阶段 Dockerfile 在 Debian 基础上编译，而不是 Arch 薄镜像。
-5. 数据库 / Redis / Rabbit / MinIO **不要**发布端口（上游 `compose.yml` 就没有），运维用 `docker compose exec`。
-6. 配置：`./generate_config.sh 你的域名`（三个问题按需），生成后检查 `Revolt.toml` 的 `[hosts]` 全是 `https://你的域名`、`events`/`livekit` 是 `wss://`；`e7.env` 用新生成的 `E7_SECRET_KEY`；`secrets.env` 必须是新生成的（§4.6）。
-7. 启动：`docker compose -f docker-compose.prod.yml up -d`；首次先在前台 `up` 看没有 critical error 再 `-d`（deploy/README）。
-8. （可选）Headscale：compose 里保留 `headscale` 服务并发布 `3478:3478/udp`，Caddy 加 `hs.<域名> { reverse_proxy http://headscale:8080 }`（`Caddyfile` 末尾有注释块），`headscale/config.yaml` 改 `server_url` 与 `trusted_proxies`；详见 §8.8。
+```bash
+cd deploy
+cp .env.production.example .env.production      # 填 STOAT_DOMAIN（=你的域名）、镜像前缀/tag、端口；机密不要放这里
+./generate_config.sh 你的域名                    # 生成 Revolt.toml / stoat.json / secrets.env / .env.web / livekit.yml
+printf 'E7_SECRET_KEY=%s\nE7_ADMINS=\nE7_DEFAULT_REGION=cn\nE7_RUNTIME_URL_EXTRA=https://你的域名/runtime/,https://gh-proxy.com/,https://ghfast.top/\n' "$(openssl rand -base64 32)" > e7.env
+# 可选：Headscale —— .env.production 里打开 COMPOSE_PROFILES=headscale，cp caddy/headscale.caddy.example caddy/headscale.caddy 并改域名
+./prod.sh build web                             # 构建前端镜像（需要先按 §3.2 构建出 web/packages/client/dist）
+./prod.sh up                                    # 前台起一遍，确认没有 critical error，再 Ctrl+C
+./prod.sh up -d && ./prod.sh ps                 # 常驻
+```
+
+- `./prod.sh` 就是 `docker compose --env-file .env.production -f docker-compose.prod.yml` 的封装：`build` / `up [-d]` / `down` / `ps` / `logs -f <svc>` / `restart <svc>`。
+- 8 个后端镜像：本机 `./build-local-images.sh` 产出 `e7/*:local` 可直接用（同一台机器）；跨机部署请推到镜像仓库后把 `E7_IMAGE_PREFIX`/`E7_IMAGE_TAG` 指过去。按 §3.1，生产更稳妥的做法是用上游多阶段 Dockerfile 在 Debian 基础上编译，而不是 Arch 薄镜像。
+- 生成后检查 `Revolt.toml` 的 `[hosts]` 全是 `https://你的域名`、`events`/`livekit` 是 `wss://`；`secrets.env` 必须是新生成的（§4.6）；`/runtime*` 的 zip 放 `deploy/runtime/`。
+- 注意：`generate_config.sh` 会重写 `deploy/.env`（只保留 `STOAT_DOMAIN`），所以生产变量统一放 `.env.production`（已被 .gitignore 忽略）。
 
 **放在已有 nginx 后面**：`generate_config.sh` 第一问答 y（caddy 听 `8880`，`compose.override.yml`），nginx 里 `proxy_pass http://127.0.0.1:8880;` 并对 `/ws`、`/livekit` 加 `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`，请求体上限按上传限制放宽（`client_max_body_size`）。LiveKit 的 7881 / UDP 段仍须直通，不经 nginx。
 
