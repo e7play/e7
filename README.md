@@ -90,6 +90,8 @@ node smoke.mjs
 
 文件说明：`deploy/docker-compose.local.yml`（本地全栈编排，基础设施端口只绑 127.0.0.1）、`deploy/Dockerfile.local` + `build-local-images.sh`（薄镜像打包）、`deploy/run-local.sh`（在宿主机直接跑二进制的替代方案，需要 `REDIS_URI`）。
 
+服务端配置逐项说明、生产部署（域名 / TLS / 防火墙）、首次上线检查单（管理员 + 节点 + 运行时）、备份 / 升级 / 故障排查见 [docs/deployment.md](docs/deployment.md)。
+
 ## 构建（打包镜像）
 
 见 [docs/PLAN.md §1.4 自编译构建链](docs/PLAN.md)。要点：

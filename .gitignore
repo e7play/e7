@@ -25,4 +25,9 @@ node_modules/
 /vm/*.qcow2
 /vm/.installed
 /vm/download.log
+/vm/shots/
+/vm/*.log
+/vm/*.txt
+/vm/win10-qmp.sock
+__pycache__/
 /deploy/runtime/
