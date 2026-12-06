@@ -10,14 +10,14 @@
 |---|---|---|---|---|---|---|---|
 | 1 | Discord RPC 用 Stoat 的 Discord 应用 + "Join Stoat" 按钮 | desktop | **法律**（借他人应用、替 Stoat 宣传） | env 配置，默认关 | S | P0 | ✅ 本次 |
 | 2 | 生产 `compose.yml` 跑的是**上游官方镜像**（没有 e7 代码） | deploy | **运维** | 镜像指向自己的 registry | M | P0 | ⬜ |
-| 3 | 登录页 / 建服 / 建 bot 弹窗链到 stoat.chat 的条款、指南、"下载桌面端" | web | **法律 + 错误外链** | 改成自己的链接 / 删 | S | P0 | ⬜ |
+| 3 | 登录页 / 建服 / 建 bot 弹窗链到 stoat.chat 的条款、指南、"下载桌面端" | web | **法律 + 错误外链** | 读 `/e7/config` 的 links，未设则隐藏 | S | P0 | ✅ task-9 |
 | 4 | 邮件模板：`production=true` 会发 "Sent by Stoat / Revolt Platforms Ltd." | stoat | **法律** | 保持 false + 品牌字段配置化 | M | P0 | ⬜ |
 | 5 | `forge.config.ts` publishers 指向 `stoatchat/for-desktop` | desktop | 运维（发错仓库） | 改成自己的 owner | S | P0 | ⬜ |
 | 6 | 四个 fork + e7 crate 的源码尚未公开发布 | 全部 | **法律**（AGPL §13） | fork + 推送 + E7_SOURCE_URL | S | P0 | ⬜ 等用户定 owner |
-| 7 | 托盘 / 自启 / 设置页仍叫 "Stoat" | desktop + web | 品牌 | 已改桌面；web 字符串待改 | S | P1 | 🟡 |
-| 8 | 客户端默认 API/WS 主机、Android 提示、changelog、状态页都是 stoat.chat | web | 品牌 + 运维 | 配置化 / 自建 | M | P1 | ⬜ |
+| 7 | 托盘 / 自启 / 设置页仍叫 "Stoat" | desktop + web | 品牌 | 桌面 + web 桌面设置页 / About 卡 | S | P1 | ✅ task-8/9 |
+| 8 | 客户端默认 API/WS 主机、Android 提示、changelog、状态页都是 stoat.chat | web | 品牌 + 运维 | 同源默认 / env 化 / 隐藏 | M | P1 | ✅ task-9（Android 提示仍按官方域名判断，见 W3） |
 | 9 | 品牌资源（wordmark、图标、deploy/assets 子模块）全是 Stoat 的 | web + deploy | **法律**（不得用其品牌宣传） | 换自有资源 | L（需设计） | P1 | ⬜ |
-| 10 | fork 上的上游 CI（release-please、docker push、webhook） | stoat + desktop + deploy | 运维 | 禁用 / 裁剪 workflows | S | P1 | ⬜ |
+| 10 | fork 上的上游 CI（release-please、docker push、webhook） | stoat + web + desktop + deploy | 运维 | 禁用 / 裁剪 workflows；stoat + web 的替代 CI 已写（`e7-images.yaml` / `e7-web.yaml` → `ghcr.io/e7play/e7/*`，见 [deployment.md](deployment.md) §3.4） | S | P1 | 🟡 代码已写，GitHub 上 Disable 待做 |
 
 工作量口径：**S** ≤ 1 小时；**M** 半天；**L** 1–2 天；**XL** 更久或需要设计资源。
 
@@ -43,13 +43,14 @@
 | S10 | 对外 UA 暴露上游仓库：`January/2.0; +https://github.com/stoatchat/stoatchat` | `stoat/crates/services/january/src/requests.rs:438` | 运维：被代理的站点看到的是 Stoat 官方 UA，出问题时算在别人头上；规范要求 UA 标识**运营者** | **代码替换**：改成 e7 自己的 UA，带我们的源码 URL（env） | S |
 | S11 | 启动日志 "Starting the Stoat file server!" | `stoat/crates/services/autumn/src/main.rs:40` | 化妆 | P2 顺手改 | S |
 | S12 | 所有 crate 的 `repository = "https://github.com/stoatchat/stoatchat"`；e7 crate 没写 repository/authors | 各 `Cargo.toml`（如 `stoat/crates/core/config/Cargo.toml:8`）；`stoat/crates/services/e7/Cargo.toml` | 法律：上游元数据**保留**（出处署名）；e7 crate 应补 `repository`（fork 地址）、`authors`，`license = "AGPL-3.0-or-later"` 已有 | **配置驱动**：fork 建好后补两行 | S |
-| S13 | 上游 CI：`docker.yaml` 硬编码推 `ghcr.io/stoatchat/{api,events,…}`，`release.yaml` / `publish-crates.yml` / `release-webhook.yml` 用 Stoat 的 secrets | `stoat/.github/workflows/`（`docker.yaml:125-126` 起） | 运维：fork 上开启 Actions 后会白跑并尝试推别人的命名空间（无权限则失败）；`renovate`/git-town 也是别人的流程 | **代码替换**：fork 上禁用 Actions，或删除除 `rust.yaml`（lint/test）外的 workflows；自己的镜像 CI 另写 | S |
+| S13 | 上游 CI：`docker.yaml` 硬编码推 `ghcr.io/stoatchat/{api,events,…}`，`release.yaml` / `publish-crates.yml` / `release-webhook.yml` 用 Stoat 的 secrets | `stoat/.github/workflows/`（`docker.yaml:125-126` 起） | 运维：fork 上开启 Actions 后会白跑并尝试推别人的命名空间（无权限则失败）；`renovate`/git-town 也是别人的流程 | **代码替换**：fork 上禁用 Actions，或删除除 `rust.yaml`（lint/test）外的 workflows；自己的镜像 CI 另写。**已写**：`stoat/.github/workflows/e7-images.yaml`（push `e7` / `e7-v*` → `ghcr.io/e7play/e7/base:<sha>` + 8 个服务镜像；`stoat/Dockerfile` 补了 e7/rooms 两个成员的 COPY + stub，服务 Dockerfile 加 `ARG BASE_IMAGE`）；剩下的只是在 GitHub 上把上游 workflows 逐个 Disable（`rust.yaml` 也要——它要 `arc-runner-set`；清单见 deployment.md §3.4） | S |
 | S14 | 上游 README / CHANGELOG | `stoat/README.md`、`stoat/CHANGELOG.md` | 法律：保留；建议顶部加 fork 横幅（e7 源码地址 + "Powered by Stoat"） | 改 README 头部 | S |
 | S15 | e7 自己的代码（systembot 文案） | `stoat/crates/services/e7/src/systembot.rs:13`（"e7 管家"）、`:117`（问候语）；`stoat/crates/services/rooms/` | 干净：没有 Stoat 文案、没有 stoat.chat 链接（`rooms/` 下 grep 为空） | 不动 | — |
 
 ### 1.2 `web/`（Solid 客户端）——剩余项（web-brand 在做设置页 / 首页链接 + AGPL 区块，这里不实现）
 
 > 行号基于 e7 分支提交 `7e03d085`；web-brand 正在改 `UserSettings.tsx`、`Feedback.tsx` 和 `.po`，行号会漂移，以文件为准。
+> **task-9 之后的状态**：W1、W5、W6、W7、W9、W10、W11、W12、W14、W17、W19、W20、W21 已完成，W15 已 env 化（默认值未变）；W4/W8 由 web-brand 完成（task-7）。仍待办：W2（官方主机列表里的默认值已改为同源，`STOAT_HOST` 仅用于识别官方域名——可视为完成）、W3、W16、W23、W22（品牌资源）、W24（.po 品牌 token）。详见 §5.1。
 
 | # | 是什么 | 在哪 | 为什么要紧 | 怎么解 | 工作量 | 优先级 |
 |---|---|---|---|---|---|---|
@@ -78,6 +79,7 @@
 | W23 | 年龄门 IP 归属查询走 `geo.revolt.chat` | `web/packages/client/src/interface/channels/AgeGate.tsx:36` | 隐私 + 运维：用户 IP 发给第三方 | **代码替换**：env 化或改用自家接口 | S | P2 |
 | W24 | i18n 目录：各语言 `.po` 的 msgstr 里带 "Stoat" | `web/packages/client/components/i18n/catalogs/`（各语言 `messages.po`） | 品牌：界面里所有翻译文本 | **代码替换**：脚本把品牌 token 替换为 e7 后重新 `lingui extract`；注意 rebase 时 `.po` 是冲突大户（见 §3） | XL | P2 |
 | W25 | 包名 `stoat-for-web`、`@revolt/*` 作用域 | `web/package.json:2` | 代码标识，用户不可见 | 不动 | — | — |
+| W26 | 上游 CI：`docker-build.yml`（main / `v*` → `ghcr.io/<owner>/for-web`）、`docker-pr-build.yml`、`canary-release.yml`、`production-release.yml`（Harbor secrets）、`release-please.yml`、`release-webhook.yml`（Stoat 的 webhook） | `web/.github/workflows/` | 运维：fork 上白跑、推送失败或往 Stoat 的 Harbor 推；没有自己的镜像链 | 禁用（保留 `build-and-test.yml`）；自己的 `web/.github/workflows/e7-web.yaml` 已写（push `e7` / `e7-v*` → `ghcr.io/e7play/e7/web`，运行时注入 URL，见 deployment.md §3.4） | S | P1 |
 
 ### 1.3 `desktop/`（Electron 壳）
 
@@ -103,7 +105,7 @@
 
 | # | 是什么 | 在哪 | 为什么要紧 | 怎么解 | 工作量 | 优先级 |
 |---|---|---|---|---|---|---|
-| P1 | **生产 compose 用上游官方镜像**：`ghcr.io/stoatchat/{api,events,file-server,proxy,gifbox,crond,pushd,voice-ingress}:v0.16.5`、`for-web:7e46da7` | `deploy/compose.yml:94-239` | **运维 P0**：照 README 用 `compose.yml` 起的是没有 e7 代码的官方服务（无 rooms / e7 路由）；`deploy/docker-compose.local.yml:123-210` 才用 `e7/*:local` | **配置驱动**：compose 用变量指定镜像前缀（如 `E7_REGISTRY`，默认我们的 ghcr 命名空间），镜像由 CI 从 stoat/ 的 e7 分支构建（`stoat/Dockerfile` 多阶段可用）或 `deploy/build-api.sh` 手工推。`livekit-server` 镜像未改，可继续用上游 | M | P0 |
+| P1 | **生产 compose 用上游官方镜像**：`ghcr.io/stoatchat/{api,events,file-server,proxy,gifbox,crond,pushd,voice-ingress}:v0.16.5`、`for-web:7e46da7` | `deploy/compose.yml:94-239` | **运维 P0**：照 README 用 `compose.yml` 起的是没有 e7 代码的官方服务（无 rooms / e7 路由）；`deploy/docker-compose.local.yml:123-210` 才用 `e7/*:local` | **配置驱动**：compose 用变量指定镜像前缀（如 `E7_REGISTRY`，默认我们的 ghcr 命名空间），镜像由 CI 从 stoat/ 的 e7 分支构建（`stoat/Dockerfile` 多阶段可用）或 `deploy/build-api.sh` 手工推。`livekit-server` 镜像未改，可继续用上游。**已落地**：生产用 `docker-compose.prod.yml` / `docker-compose.dokploy.yml`（`${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}`，`.env.production.example` 默认 `ghcr.io/e7play/e7`），镜像由 GitHub Actions 出（deployment.md §3.4）；上游 `compose.yml` 本身未改，仍指向官方镜像——别用它起生产 | M | P0 |
 | P2 | compose 项目名 `name: stoat`（容器名 `stoat-api-1`）、网络别名 `STOAT_DOMAIN`（默认 `caddy`）、`deploy/.env` 的 `STOAT_DOMAIN=` | `deploy/compose.yml:1,78`、`deploy/docker-compose.local.yml:96`、`deploy/.env`、`deploy/generate_config.sh:115-118` | 运维：只是名字；改了要重建容器 | **配置驱动**：`name: e7`；变量名保留（generate_config.sh 写它） | S | P2 |
 | P3 | Caddy：`/.well-known/stoat`（实例发现文件，**协议约定**，客户端写死取这个路径）、`/stoat-assets/`（品牌资源目录，客户端按 `features.assets` 取） | `deploy/Caddyfile:2-9,61-70`、`deploy/Caddyfile.local:2-9,61-70`（另有 `/runtime` 是 e7 自己的） | 发现路径**不能改**（客户端 `env.ts` 读 `/.well-known/stoat`）；`/stoat-assets` 只是 URL 名字 | **配置驱动**：`/stoat-assets` → `/assets` 需同时改 Caddy 和 `Revolt.toml [features] assets`（`deploy/generate_config.sh:230`、`deploy/Revolt.toml:14`）；不改也行 | S | P2 |
 | P4 | 品牌资源目录是 **Stoat 的 whitelabel-assets 子模块**（AGPL，上游明确"给 self-hoster 用"，但内容是 Stoat 的 wordmark / 图标 / 徽章 / 音效） | `deploy/assets/`（子模块，`deploy/.gitmodules` 指向 `stoatchat/whitelabel-assets`），挂到 Caddy `/stoat-assets` | **法律**：我们域名的 `/stoat-assets` 正在对外提供 Stoat 的 logo（W22 同源） | **代码替换**：`git submodule deinit -f assets`，把自有资源提交到 `deploy/assets/`（文件名保持，客户端零改动） | L（同 W22 的设计） | P1 |
@@ -188,7 +190,7 @@
 
 - web：桌面设置页文案 + About 卡读 `window.native.brand`（W9）、默认 API/WS（W1/W2）、反馈 / 翻译 / 文档链接（W5–W7）、注册流程链接（W12）、错误页支持链接（W14）、changelog 端点（W17）、加载页状态页（W19）、`<title>` 与 PWA manifest（W20/W21）、表情 CDN（W15）。
 - 品牌资源：web 回退 / 覆盖目录（W22）与 `deploy/assets/`（§1.4 P4）换成自有素材——两处同一套文件。
-- fork 上的上游 CI 禁用 / 裁剪（S13、D7）；`desktop/forge.config.ts` 注释里的 `stoat://`（D10）。
+- fork 上的上游 CI 禁用 / 裁剪（S13、D7、W26）——stoat / web 的替代 CI 已写（`e7-images.yaml`、`e7-web.yaml`，见 deployment.md §3.4），剩下的在 GitHub 上 Disable；`desktop/forge.config.ts` 注释里的 `stoat://`（D10）。
 - 后端：Swagger 元数据 env 化或关闭（S4）、January UA（S10）、e7 crate 补 repository（S12）。
 - 桌面：Discord RPC 开关在未配置时隐藏（配合 W9）。
 
@@ -198,7 +200,36 @@
 
 ---
 
-## 5. 本次（task-8）已落地的桌面改动
+## 5. 已落地的改动
+
+### 5.1 task-9：web + deploy（P0/P1 去耦）
+
+后端（`stoat/crates/services/e7/src/commands.rs`、`config.rs`）：`/links` 新增 `terms` / `privacy` / `support` / `legal` / `download` 五个键（别名 `tos`、`help`、`guidelines`、`rules`、`desktop`），`GET /e7/config` 原样下发，未设置的键不下发。管理员：`/links set terms <url>` 等。
+
+前端（全部读 `src/interface/E7Config.ts` 的 `e7Link()`，未配置即隐藏，不再出现任何 stoat.chat 硬编码）：
+
+| 文件 | 改动 |
+|---|---|
+| `web/packages/client/components/auth/src/AuthPage.tsx` | 页脚 Terms / Privacy / Help 读 `links.terms/privacy/support`；GitHub 图标改指 `links.source`；Bluesky 删除；"New to Stoat?" → `New to {brand}?` |
+| `web/packages/client/components/auth/src/flows/FlowConfirmReset.tsx` | "your Stoat account" → `your {brand} account` |
+| `web/packages/client/components/auth/src/flows/FlowCreate.tsx` | "Join Stoat" → `Join {brand}`；隐私提示读 `links.privacy`（配置了才显示提示）；dev mock 邮箱去品牌 |
+| `web/packages/client/components/auth/src/AppUpsell.tsx` | 桌面端推广只在 `links.download` 配置时出现并指向它；标题用 `brand.name` |
+| `web/packages/client/components/modal/modals/GuidelinesNotice.tsx`（新）+ `CreateServer.tsx` / `CreateBot.tsx` | 社区准则链接读 `links.legal`，未配置整句省略 |
+| `web/packages/client/components/i18n/errors.tsx` | "blocked-for-spam" 支持链接读 `links.support`，未配置给无链接文案 |
+| `web/packages/client/components/app/interface/settings/user/Native.tsx` | 五处 "Stoat" 文案 → `{brand}`；Discord RPC 文案中性化；About 卡：`<brand> for Desktop <version>`、"Powered by Stoat · AGPL-3.0"（来自 `window.native.brand`）、Source Code（`links.source` 或桌面 `E7_SOURCE_URL`） |
+| `web/packages/client/components/app/interface/settings/UserSettings.tsx` | "Stoat for Desktop" 行 → `window.native.brand?.name ?? brand`；法律链接区改读 `links.terms/privacy/legal`；"What's New" 无 changelog 源时隐藏 |
+| `web/packages/client/components/app/interface/settings/_layout/Sidebar.tsx` | 分类标题不再强制大写（"E7 Play" 原样显示） |
+| `web/packages/client/src/lib/Client.ts`、`components/common/lib/env.ts` | 默认 API/WS 改为页面同源（`<origin>/api`、`<origin>/events`），不再回退到 stoat.chat |
+| `web/packages/client/components/modal/modals/Changelog.tsx` | `VITE_CHANGELOG_URL`，未设不请求 |
+| `web/packages/client/components/ui/components/design/LoadingScreen.tsx` | `VITE_STATUS_PAGE_URL` / `VITE_STATUS_API_URL` / `VITE_TROUBLESHOOTING_URL`，无 URL 不显示按钮 |
+| `web/packages/client/components/markdown/emoji/UnicodeEmoji.tsx` | `VITE_EMOJI_CDN`（默认仍是 static.stoat.chat，自托管表情包后切换） |
+| `web/packages/client/components/app/interface/settings/user/Language.tsx`、`bots/MyBots.tsx` | 翻译链接 `VITE_TRANSLATE_URL`、开发文档 `VITE_DEVELOPER_DOCS_URL`，未设隐藏；"bots on Stoat" → "on this platform" |
+| `web/packages/client/index.html`、`vite.config.ts` | `<title>` 与 PWA manifest 名称 "E7 Play" |
+| `web/packages/client/components/i18n/catalogs/{zh-Hans,zh-Hant}/messages.po` | 20 条新文案补齐（简体填写、繁体镜像） |
+| `deploy/Revolt.toml` | `[features.legal_links]` 留空（无页面）；注意该文件被 gitignore，生产由 `generate_config.sh` 生成——它**不**输出这段，需手工补或由 `/links set` 提供（本任务不改 generate_config.sh） |
+| `deploy/pw-mesh-switch.mjs` | 场景 7 标题检查改为原样；新增场景 8：未登录页零 stoat.chat / upstream 链接、法律页脚隐藏、`/e7/config` 形状 |
+
+### 5.2 task-8：桌面
 
 | 文件 | 改动 |
 |---|---|
