@@ -63,7 +63,7 @@
 
 ## 3. 构建产物
 
-三条链相互独立，可以分别重做；**升级时的重建顺序：后端镜像 → web → desktop**（见 §6.3）。
+三条链相互独立，可以分别重做；**升级时的重建顺序：后端镜像 → web → desktop**（见 §6.3）。§3.1–§3.3 是在本机出产物；后端与 web 的镜像也可以**完全由 GitHub Actions 构建并推到 GHCR**（§3.4，生产推荐——服务器上只拉镜像，不编译）。
 
 ### 3.1 后端：二进制 → `e7/*:local` 镜像
 
@@ -89,7 +89,7 @@ docker compose -f docker-compose.local.yml up -d api        # 只重建 api
 ```
 
 - 产物名 ↔ 服务名：`api:revolt-delta`、`events:revolt-bonfire`、`file-server:revolt-autumn`、`proxy:revolt-january`、`gifbox:revolt-gifbox`、`crond:revolt-crond`、`pushd:revolt-pushd`、`voice-ingress:revolt-voice-ingress`（`build-local-images.sh` 第 6 行）。脚本会检查每个二进制存在，缺一个就退出。
-- `Dockerfile.local` 是**薄镜像**：`archlinux:base` + dav1d/openssl/gcc-libs/zlib/brotli/zstd/lcms2，把二进制拷成 `/usr/local/bin/service`，并固定 `ENV REDIS_URI=redis://redis`（`redis_kiss`/presence 自己读这个变量）。因为宿主编译的二进制动态链接 Arch glibc 2.44 / OpenSSL 4，所以基础镜像只能是 Arch；**CI / 生产应改用 `stoat/` 里的上游多阶段 Dockerfile（Debian 基础镜像，可复现）**——这一步还没做。
+- `Dockerfile.local` 是**薄镜像**：`archlinux:base` + dav1d/openssl/gcc-libs/zlib/brotli/zstd/lcms2，把二进制拷成 `/usr/local/bin/service`，并固定 `ENV REDIS_URI=redis://redis`（`redis_kiss`/presence 自己读这个变量）。因为宿主编译的二进制动态链接 Arch glibc 2.44 / OpenSSL 4，所以基础镜像只能是 Arch；**生产用 `stoat/` 里的上游多阶段 Dockerfile（Debian / distroless，可复现）**——已接成 GitHub Actions，见 §3.4。
 - `build-api.sh` 只编译、不打镜像；它把 `CARGO_HOME` 写死在 `/home/zhaishis/Projects/CODE/e7/.cargo-home`，换机器要改路径。
 - 仓库脚本统一用 `export DOCKER_CONFIG=<工作区>/.docker-config`（`start-local.sh`、`deploy-mesh.sh`、`rebuild-web.sh`），避免写到只读的 `~/.docker`。
 
@@ -110,11 +110,48 @@ cd ../../deploy && ./rebuild-web.sh
 - `rebuild-web.sh` 只跑 `tsc --noEmit` + `vite build`，**不跑 lingui**；改了任何 `<Trans>` / `t()` 字符串都要先手动跑上一段的 lingui 两步。
 - 产物 `web/packages/client/dist`（实测 64 MB）由 `web` 容器 bind mount；`vite build` 会先 `rm -rf dist`，目录 inode 变了容器就会 404，所以脚本先 `stop web` 再 `up -d web`。
 - 国内网络：`npm_config_cache` / `npm_config_store_dir` 指到工作区（脚本里已设），否则 npm 缓存指向只读路径会 EROFS（PLAN §1.4）。
-- 生产构建把 `.env` 改成 `VITE_HOST=你的域名` / `VITE_API_URL=https://你的域名/api`（`generate_config.sh` 生成的 `.env.web` 就是这两个变量加 `VITE_DEV_GIFBOX_URL`）。
+- 生产构建把 `.env` 改成 `VITE_HOST=你的域名` / `VITE_API_URL=https://你的域名/api`（`generate_config.sh` 生成的 `.env.web` 就是这两个变量加 `VITE_DEV_GIFBOX_URL`）。这只是本机 nginx 镜像（`deploy/Dockerfile.web`，URL 构建时写死）的做法；CI 的 web 镜像把 URL 留到容器启动时注入，不用改 `.env`（§3.4）。
 
 ### 3.3 桌面客户端
 
 见 [desktop-build.md](desktop-build.md)「怎么打」：`cd desktop && export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ && npx -y pnpm@11.3.0 install --frozen-lockfile`，然后 `npx electron-forge make --targets=zip`（Linux）和 `npx electron-forge package --platform=win32 --arch=x64`（Windows 便携目录，再手动 zip）。产物放 `dist/`：`e7-linux-x64-1.7.0.zip`、`e7-win32-x64-1.7.0-portable.zip`。两个包都默认连 `http://localhost:18080`，指向别的实例用 `E7_WEB_URL=https://你的域名` 启动，不用重新打包。
+
+### 3.4 用 GitHub Actions 出镜像（生产推荐：服务器上不编译）
+
+两个 fork 各有一个我们自己的 workflow，触发条件相同：**push 到 `e7` 分支**、**推 `e7-v*` tag**、**手动触发**（Actions 页面 → Run workflow）。产物推到 GHCR，命名空间用 `github.repository_owner` 自动取（当前组织 → `ghcr.io/e7play/e7/…`，换组织不用改文件）。
+
+| 仓库（fork 名）→ workflow | 做什么 | 产物 |
+|---|---|---|
+| `e7play/stoatchat` → `.github/workflows/e7-images.yaml` | job **base**：根 `Dockerfile`（rust 1.92 多阶段：先编全部依赖，再编 8 个服务；依赖层用 GHCR registry cache `e7/base:buildcache`，Cargo 文件没变就跳过约 1 小时的编译）。job **services**：8 个矩阵，各自 `crates/**/Dockerfile`（`ARG BASE_IMAGE` 指向本次的 `e7/base:<sha>`），distroless + 单个二进制 | `ghcr.io/e7play/e7/base:<sha>`（只给后一个 job 用，约十几 GB，不部署）；`ghcr.io/e7play/e7/{api,events,file-server,proxy,gifbox,crond,pushd,voice-ingress}` |
+| `e7play/for-web` → `.github/workflows/e7-web.yaml` | `web/Dockerfile`（node 24 + pnpm 11.3；`vite build` 把 `VITE_*` 烧成 `__VITE_*__` 占位符；运行镜像 = node:24-alpine + `docker/inject.js` + sirv，端口 5000）。checkout 必须带子模块 `packages/solid-livekit-components`（workflow 已设 `submodules: recursive`） | `ghcr.io/e7play/e7/web` |
+
+- 每个镜像的 tag：**完整 commit sha**（每次构建都有）、`latest`（分支 push）、`e7-vX.Y.Z`（tag 名）。
+- 镜像名 ↔ compose 服务名：`api=delta`、`events=bonfire`、`file-server=autumn`、`proxy=january`、`gifbox`、`crond`、`pushd`、`voice-ingress`（与 §3.1 一致）。
+- 本机验证过：`web/Dockerfile` 原样可构建（354 MB，本机约 3 分钟），`inject.js` 用 compose 传的变量把 7 个占位符全部替换；`stoat` 的 9 个 Dockerfile 通过 `docker buildx build --call check`，根 Dockerfile 的依赖层在加上 `crates/services/{e7,rooms}` 两个成员后可解析（`cargo build --locked`）。
+
+**GitHub 上要做的一次性设置**
+
+1. **启用 Actions**：fork 默认关闭。打开 <https://github.com/e7play/stoatchat/actions> 与 <https://github.com/e7play/for-web/actions>，点 "I understand my workflows, go ahead and enable them"。之后推 `e7` 分支（或 tag）就会自动构建。
+2. **禁用上游自带的 workflows**（Actions 页面左侧点选 → 右上 `…` → *Disable workflow*）。它们要么要上游的 self-hosted runner（`arc-runner-set` / `ubuntu-slim`，我们没有，作业只会排队到超时），要么往 `ghcr.io/stoatchat/*` 推、用 Stoat 的 secrets：
+   - **stoatchat**：除 `e7-images.yaml` 外全部禁用——`rust.yaml`（self-hosted）、`docker.yaml`、`docker-cleanup.yaml`、`release.yml`、`prepare-release.yml`、`tag-release.yml`、`release-webhook.yml`、`publish-crates.yml`、`backport.yml`、`backport-advisory.yml`、`docs.yml`、`docs-test.yml`、`renovate.yml`、`git-town.yml`、`validate-pr-title.yml`。
+   - **for-web**：保留 `build-and-test.yml`（lint/test）与 `e7-web.yaml`，禁用 `docker-build.yml`、`docker-pr-build.yml`、`canary-release.yml`、`production-release.yml`、`release-please.yml`、`release-webhook.yml`、`book.yml`、`feature_matrix.yml`、`renovate.yml`、`git-town.yml`、`validate-pr-title.yml`。
+3. **GHCR package 可见性**：新建的 package 默认 **私有**。二选一：
+   - 公开：GitHub 头像 → Your packages → `e7/base` / `e7/api` … 每个 package → *Package settings* → *Danger Zone* → *Change visibility* → Public（源码本来就公开，推荐；`e7/base` 只是构建产物，公开也无妨）；
+   - 或保持私有，在服务器上 `docker login ghcr.io`（用户名 = GitHub 用户名，密码 = 只勾 `read:packages` 的 classic PAT）。
+4. **可选**：仓库 Settings → Secrets and variables → Actions → **Variables** 加 `CARGO_BUILD_JOBS`（默认 2）。GitHub 托管 runner 只有 2–4 vCPU / 7–16 GB 内存，而 base 镜像要对 8 个二进制做 fat-LTO 链接（很吃内存）：这个值限制同时跑的 rustc / 链接数。base job 若仍被 OOM kill（私有仓库的 7 GB runner 可能连 delta 一个链接都放不下），把 workflow 里 base job 的 `runs-on` 换成更大的 runner。首次 base 构建估计 1–3 小时（取决于 runner 规模，未在 GitHub 上实测；本机 32 核关 LTO 时全量 4 分钟），之后命中缓存只需重编 workspace 本身；8 个服务镜像和 web 各几分钟。
+
+**服务器 / Dokploy 怎么用**：`deploy/.env.production.example` 默认已经是 CI 镜像——
+
+```bash
+E7_IMAGE_PREFIX=ghcr.io/e7play/e7           # 8 个后端：${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}
+E7_IMAGE_TAG=latest                         # 或填某个完整 sha 固定版本（推荐，升级 / 回滚只改这一行）
+E7_WEB_IMAGE=ghcr.io/e7play/e7/web:latest   # 同样可以 :<sha>
+# E7_GIFBOX_API_KEY=                        # 可选：Gifbox API key，启动时注入 web 容器
+```
+
+web 容器启动时，compose 用 `STOAT_DOMAIN` 生成 `VITE_HOST` / `VITE_API_URL` / `VITE_DEV_WS_URL`（`wss://域名/ws`）/ `VITE_DEV_MEDIA_URL`（`/autumn`）/ `VITE_DEV_PROXY_URL`（`/january`）/ `VITE_DEV_GIFBOX_URL`（`/gifbox`）/`VITE_GIFBOX_API_KEY` 交给 `inject.js` 替换占位符（两个 compose 文件的 `web.environment`），所以**同一个 web 镜像换域名只改 `STOAT_DOMAIN`**。这些变量对本机的 nginx 镜像（`deploy/Dockerfile.web`，URL 构建时写死）无效、留着无害。升级 = 改 `E7_IMAGE_TAG` / `E7_WEB_IMAGE` 为新 sha → `./prod.sh pull && ./prod.sh up -d`（Dokploy：改 Environment 后 Redeploy；用 `latest` 时需先在 compose 目录 `docker compose pull`，否则不会重新拉取）。不要在用 CI 镜像时跑 `./prod.sh build`——它会把本地构建的 nginx 镜像打成同一个 tag。
+
+没有 GitHub 时的替代：§3.1 的 `e7/*:local` + §3.2 的 dist + `./prod.sh build web`，再 `./push-images.sh ghcr.io/e7play/e7 <tag>` 推上去（web 推的是 nginx 版，URL 已写死）。
 
 ---
 
@@ -258,8 +295,9 @@ printf 'y\n' | ./generate_config.sh your.domain   # 1) 放在另一个反向代�
 | 变量 | 默认 | 作用 |
 |---|---|---|
 | `STOAT_DOMAIN` | （必填） | 你的域名；compose 网络里把它别名到 caddy（Revolt.toml 的 `https://域名` 回调才能通），由 `generate_config.sh` 写入 |
-| `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `e7` / `local` | 8 个后端镜像 `${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}` |
-| `E7_WEB_IMAGE` | `e7/web:local` | 前端镜像（`./prod.sh build web` 构建） |
+| `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/e7play/e7` / `latest` | 8 个后端镜像 `${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}`；默认是 GitHub Actions 推到 GHCR 的镜像（§3.4），本机产物则填 `e7` / `local` |
+| `E7_WEB_IMAGE` | `ghcr.io/e7play/e7/web:latest` | 前端镜像。CI 镜像（`web/Dockerfile`，启动时注入 URL）或本机 nginx 镜像 `e7/web:local`（`./prod.sh build web`，URL 构建时写死） |
+| `E7_GIFBOX_API_KEY` | （空） | 可选，Gifbox API key → web 容器的 `VITE_GIFBOX_API_KEY`（只对 CI 的 web 镜像生效） |
 | `HTTP_PORT` / `HTTPS_PORT` | 80 / 443 | Caddy 对外端口（LiveKit UDP 段须与 livekit.yml 一致） |
 | `LIVEKIT_TCP_PORT` / `LIVEKIT_UDP_RANGE` | 7881 / 50000-50100 | LiveKit 媒体端口 |
 | `COMPOSE_PROFILES` | （空） | 设为 `headscale` 启用自建 Tailscale 控制面（§8） |
@@ -316,13 +354,14 @@ cp .env.production.example .env.production      # 填 STOAT_DOMAIN（=你的域�
 ./generate_config.sh 你的域名                    # 生成 Revolt.toml / stoat.json / secrets.env / .env.web / livekit.yml
 printf 'E7_SECRET_KEY=%s\nE7_ADMINS=\nE7_DEFAULT_REGION=cn\nE7_RUNTIME_URL_EXTRA=https://你的域名/runtime/,https://gh-proxy.com/,https://ghfast.top/\n' "$(openssl rand -base64 32)" > e7.env
 # 可选：Headscale —— .env.production 里打开 COMPOSE_PROFILES=headscale，cp caddy/headscale.caddy.example caddy/headscale.caddy 并改域名
-./prod.sh build web                             # 构建前端镜像（需要先按 §3.2 构建出 web/packages/client/dist）
+./prod.sh pull                                  # 拉 GHCR 上的 CI 镜像（私有 package 先 docker login ghcr.io，§3.4）
 ./prod.sh up                                    # 前台起一遍，确认没有 critical error，再 Ctrl+C
 ./prod.sh up -d && ./prod.sh ps                 # 常驻
 ```
 
 - `./prod.sh` 就是 `docker compose --env-file .env.production -f docker-compose.prod.yml` 的封装：`build` / `up [-d]` / `down` / `ps` / `logs -f <svc>` / `restart <svc>`。
-- 8 个后端镜像：本机 `./build-local-images.sh` 产出 `e7/*:local` 可直接用（同一台机器）；跨机部署请推到镜像仓库后把 `E7_IMAGE_PREFIX`/`E7_IMAGE_TAG` 指过去。按 §3.1，生产更稳妥的做法是用上游多阶段 Dockerfile 在 Debian 基础上编译，而不是 Arch 薄镜像。
+- 镜像默认来自 GitHub Actions（`ghcr.io/e7play/e7/*`，§3.4），服务器上不编译；私有 package 先 `docker login ghcr.io`。想固定版本就把 `E7_IMAGE_TAG` 改成某个完整 sha。
+- 不用 CI 的替代：同一台机器上 `./build-local-images.sh` 产出 `e7/*:local`，web 按 §3.2 构建出 dist 后 `./prod.sh build web`（此时 `.env.production` 里改回 `E7_IMAGE_PREFIX=e7`、`E7_IMAGE_TAG=local`、`E7_WEB_IMAGE=e7/web:local`）。这是 Arch 薄镜像，生产不如 §3.4 的 Debian / distroless 镜像稳妥。
 - 生成后检查 `Revolt.toml` 的 `[hosts]` 全是 `https://你的域名`、`events`/`livekit` 是 `wss://`；`secrets.env` 必须是新生成的（§4.6）；`/runtime*` 的 zip 放 `deploy/runtime/`。
 - 注意：`generate_config.sh` 会重写 `deploy/.env`（只保留 `STOAT_DOMAIN`），所以生产变量统一放 `.env.production`（已被 .gitignore 忽略）。
 
@@ -332,18 +371,19 @@ printf 'E7_SECRET_KEY=%s\nE7_ADMINS=\nE7_DEFAULT_REGION=cn\nE7_RUNTIME_URL_EXTRA
 
 Dokploy 的 Compose 类型应用用 **Traefik 标签**配域名、把界面里填的变量写进 compose 目录的 `.env`，所以用 `deploy/docker-compose.dokploy.yml`（与生产版的差别：Caddy 不发布端口、挂 Traefik 标签并加入 `dokploy-network`；LiveKit 媒体端口照常发布；Headscale 走 `hs.<域名>`）。
 
-1. **镜像推到仓库**（本机构建好之后）：
+1. **镜像**：默认用 GitHub Actions 推到 GHCR 的 `ghcr.io/e7play/e7/*`（§3.4，先在 GitHub 启用 Actions / 禁用上游 workflows；私有 package 要在服务器 `docker login ghcr.io`）。没有 CI 时本机构建后推送：
    ```bash
    cd deploy && docker login ghcr.io
-   ./push-images.sh ghcr.io/<你的组织>/e7 2026-12-06     # 8 个后端镜像 + web
+   ./push-images.sh ghcr.io/e7play/e7 2026-12-06       # 8 个后端镜像 + web（nginx 版）
    ```
 2. **配置包**：`./generate_config.sh 你的域名`（HTTPS）→ 按格式写 `e7.env` → `.env.web` 里 `HOSTNAME=:80`（TLS 由 Traefik 终止）→ `./make-config-bundle.sh` 得到 `e7-config.tar.gz`。
 3. **Dokploy**：Project → New → **Docker Compose**，粘贴 `docker-compose.dokploy.yml` 全文；Environment 里填：
    | 变量 | 值 |
    |---|---|
    | `STOAT_DOMAIN` | 你的域名（Traefik Host 规则 + 网络别名） |
-   | `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/<组织>/e7` / tag |
-   | `E7_WEB_IMAGE` | `ghcr.io/<组织>/e7/web:<tag>` |
+   | `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/e7play/e7` / `latest` 或某个完整 sha（§3.4） |
+   | `E7_WEB_IMAGE` | `ghcr.io/e7play/e7/web:latest`（或 `:<sha>`） |
+   | `E7_GIFBOX_API_KEY` | 可选，Gifbox API key（注入 web 容器） |
    | `LIVEKIT_TCP_PORT` / `LIVEKIT_UDP_RANGE` | 7881 / 50000-50100 |
    | `COMPOSE_PROFILES` | 需要 Headscale 时填 `headscale`（并把 `hs.<域名>` 解析到服务器） |
 4. **上传配置**：把 `e7-config.tar.gz` 解到 compose 目录（SSH/SFTP：`/etc/dokploy/compose/<项目>/<应用>/`，`tar xzf e7-config.tar.gz -C …`）。首次 Deploy 后目录若不存在，先 Deploy 一次生成目录再上传、再 Deploy。运行时文件（`secrets.env`、`e7.env`、`.env.web`）放这里，**不要**放进 Dokploy 的 Environment。
@@ -351,7 +391,7 @@ Dokploy 的 Compose 类型应用用 **Traefik 标签**配域名、把界面里�
 6. **域名**：DNS 指到服务器；Traefik 自动签发 Let's Encrypt（首次签发要几十秒）。
 7. 之后按 §5.3 检查单走：注册管理员 → `E7_ADMINS`（改 compose 目录里的 `e7.env` 后 Redeploy）→ 加好友 systembot → 登记节点/运行时。
 
-数据在 compose 目录的 `./data/`（mongo / rabbit / minio / caddy / headscale），备份见 §6.2；Dokploy 的"删除应用"会删掉整个目录，升级只 Redeploy。
+数据在 compose 目录的 `./data/`（mongo / rabbit / minio / caddy / headscale），备份见 §6.2；Dokploy 的"删除应用"会删掉整个目录，升级只 Redeploy。**升级镜像**：用 `latest` 时 Redeploy 不会重新拉取已存在的 tag，先到 compose 目录 `docker compose pull`（或把 `E7_IMAGE_TAG` / `E7_WEB_IMAGE` 改成新 sha 再 Redeploy，推荐）。
 
 ### 5.3 首次上线检查单（管理员 + 组网）
 
