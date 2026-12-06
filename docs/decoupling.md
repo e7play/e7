@@ -245,3 +245,7 @@
 桌面运行时 env 一览（写进部署 / 打包文档）：`E7_WEB_URL`（已存在）、`E7_UPDATE_REPO`（已存在）、`E7_SOURCE_URL`（新）、`E7_DISCORD_APP_ID` + 可选 `E7_DISCORD_STATE` / `E7_DISCORD_DETAILS` / `E7_DISCORD_URL` / `E7_DISCORD_LABEL` / `E7_DISCORD_IMAGE_KEY` / `E7_DISCORD_IMAGE_TEXT`（新）。
 
 验证：`cd desktop && npx tsc --noEmit -p tsconfig.json` → 0 错误；`eslint` 对改动文件 0 警告；prettier 已格式化改动文件（`desktop/src/native/rooms.ts`、`desktop/src/native/window.ts` 的格式警告是上游遗留，未动）。安装包未重建（lead 负责）。
+
+## 6. 补充（2026-12-06）
+
+- 桌面端自动更新经过第三方公共服务 https://update.electronjs.org（要求仓库公开、tag 为纯 SemVer、Release 带 RELEASES+nupkg）；长期方案是自托管静态 RELEASES feed（electron-updater 或 Squirrel 的 --remoteReleasesUrl）。
