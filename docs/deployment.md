@@ -116,6 +116,8 @@ cd ../../deploy && ./rebuild-web.sh
 
 见 [desktop-build.md](desktop-build.md)「怎么打」：`cd desktop && export ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ && npx -y pnpm@11.3.0 install --frozen-lockfile`，然后 `npx electron-forge make --targets=zip`（Linux）和 `npx electron-forge package --platform=win32 --arch=x64`（Windows 便携目录，再手动 zip）。产物放 `dist/`：`e7-linux-x64-1.7.0.zip`、`e7-win32-x64-1.7.0-portable.zip`。两个包都默认连 `http://localhost:18080`，指向别的实例用 `E7_WEB_URL=https://你的域名` 启动，不用重新打包。
 
+也可以完全交给 GitHub Actions（`desktop/.github/workflows/e7-desktop.yaml`：Windows 出 Squirrel 安装包 `e7-setup.exe` + 便携版，Linux 出 zip；实例地址从仓库变量 `E7_WEB_URL` **烘进包里**作为默认值；推 tag 自动建 GitHub Release，作为 Squirrel 自动更新的源）：见 [desktop-build.md](desktop-build.md)「用 GitHub Actions 出包」。
+
 ### 3.4 用 GitHub Actions 出镜像（生产推荐：服务器上不编译）
 
 两个 fork 各有一个我们自己的 workflow，触发条件相同：**push 到 `e7` 分支**、**推 `e7-v*` tag**、**手动触发**（Actions 页面 → Run workflow）。产物推到 GHCR，命名空间用 `github.repository_owner` 自动取（当前组织 → `ghcr.io/e7play/e7/…`，换组织不用改文件）。
@@ -188,6 +190,23 @@ lon = 0.0
 - 回答「启用摄像头/屏幕共享」为 Y 时会追加 `[features.limits.new_user]` 与 `[features.limits.default]` 的 `video_resolution = [1920, 1080]`、`video_aspect_ratio = [0.3, 10]`；视频分辨率超过上限会被踢出语音（deploy/README「Getting kicked…」）。
 - 其他可选段（邮箱验证、验证码、自定义 S3、APNs/FCM 等）见上游 `crates/core/config/Revolt.toml`；手动加的段会在下次 `generate_config.sh --overwrite` 时被覆盖（旧文件改名 `.old`，需手工拷回）。
 - **改端口 / 域名时必须同步**：`Revolt.toml` 的 `[hosts]` + `[hosts.livekit]`、`stoat.json`、`.env.web`、caddy 的端口映射（PLAN §1.4）。
+
+**SMTP（邮件）**：`generate_config.sh` 不生成邮件配置。`[api.smtp]` 的 `host` 为空时：注册不验证邮箱、无法找回密码。生产必须配置，例如 Resend（lettre 0.10 只会 STARTTLS，用 587 + `use_starttls`，**不要用 465**）：
+```toml
+[api.smtp]
+host = "smtp.resend.com"
+username = "resend"
+password = ""                 # 放 secrets.env：REVOLT__API__SMTP__PASSWORD='re_…'
+from_address = "e7 <e7@e7.gg>"
+port = 587
+use_starttls = true
+
+[api.smtp.expiry]
+expire_verification = 604800
+expire_password_reset = 3600
+expire_account_deletion = 86400
+```
+配好后新用户需点邮件里的验证链接才能登录（`deploy/make-config-bundle.sh` 打包时会一起带上）。
 
 ### 4.2 `stoat.json`（客户端发现文件）
 
