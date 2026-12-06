@@ -510,6 +510,7 @@ docker compose -f docker-compose.local.yml exec -T database mongorestore --archi
 
 | 症状 | 原因 | 处理 |
 |---|---|---|
+| database 容器一直 unhealthy，日志里有 `MongoDB 5.0+ requires a CPU with AVX support` | 服务器 CPU 没有 AVX（便宜 VPS 常见）；MongoDB 5.0+（含默认的 mongo:8）拒绝启动 | Environment 加 `MONGO_IMAGE=docker.io/mongo:4.4`（Stoat 未用到 5.0+ 聚合算子，可用；4.4 已 EOL，长期换有 AVX 的机器再 mongorestore 到 8） |
 | 网页上出现 `<文件名>.<hash>` 这样的字符串而不是翻译 | 没先 `lingui extract`，上游 `.po` 落后于源码 | `npx lingui extract && npx lingui compile --typescript` 后重新 `vite build`（README） |
 | vite / Rollup 报 `"messages" is not exported` | lingui 默认 CJS 输出 | compile 必须带 `--typescript`（PLAN §1.4） |
 | `vite build` 进程消失 / core dump | Node 默认堆不够 | `NODE_OPTIONS=--max-old-space-size=6144`，机器 ≥ 8 GB（README） |
