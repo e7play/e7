@@ -328,6 +328,31 @@ printf 'E7_SECRET_KEY=%s\nE7_ADMINS=\nE7_DEFAULT_REGION=cn\nE7_RUNTIME_URL_EXTRA
 
 **放在已有 nginx 后面**：`generate_config.sh` 第一问答 y（caddy 听 `8880`，`compose.override.yml`），nginx 里 `proxy_pass http://127.0.0.1:8880;` 并对 `/ws`、`/livekit` 加 `proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";`，请求体上限按上传限制放宽（`client_max_body_size`）。LiveKit 的 7881 / UDP 段仍须直通，不经 nginx。
 
+### 5.4 Dokploy 部署（Traefik 负责 TLS，Caddy 只做站内路由）
+
+Dokploy 的 Compose 类型应用用 **Traefik 标签**配域名、把界面里填的变量写进 compose 目录的 `.env`，所以用 `deploy/docker-compose.dokploy.yml`（与生产版的差别：Caddy 不发布端口、挂 Traefik 标签并加入 `dokploy-network`；LiveKit 媒体端口照常发布；Headscale 走 `hs.<域名>`）。
+
+1. **镜像推到仓库**（本机构建好之后）：
+   ```bash
+   cd deploy && docker login ghcr.io
+   ./push-images.sh ghcr.io/<你的组织>/e7 2026-12-06     # 8 个后端镜像 + web
+   ```
+2. **配置包**：`./generate_config.sh 你的域名`（HTTPS）→ 按格式写 `e7.env` → `.env.web` 里 `HOSTNAME=:80`（TLS 由 Traefik 终止）→ `./make-config-bundle.sh` 得到 `e7-config.tar.gz`。
+3. **Dokploy**：Project → New → **Docker Compose**，粘贴 `docker-compose.dokploy.yml` 全文；Environment 里填：
+   | 变量 | 值 |
+   |---|---|
+   | `STOAT_DOMAIN` | 你的域名（Traefik Host 规则 + 网络别名） |
+   | `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/<组织>/e7` / tag |
+   | `E7_WEB_IMAGE` | `ghcr.io/<组织>/e7/web:<tag>` |
+   | `LIVEKIT_TCP_PORT` / `LIVEKIT_UDP_RANGE` | 7881 / 50000-50100 |
+   | `COMPOSE_PROFILES` | 需要 Headscale 时填 `headscale`（并把 `hs.<域名>` 解析到服务器） |
+4. **上传配置**：把 `e7-config.tar.gz` 解到 compose 目录（SSH/SFTP：`/etc/dokploy/compose/<项目>/<应用>/`，`tar xzf e7-config.tar.gz -C …`）。首次 Deploy 后目录若不存在，先 Deploy 一次生成目录再上传、再 Deploy。运行时文件（`secrets.env`、`e7.env`、`.env.web`）放这里，**不要**放进 Dokploy 的 Environment。
+5. **防火墙**：放行 80/443（Traefik）、7881/tcp、50000-50100/udp（LiveKit 媒体）；Headscale 再加 3478/udp。
+6. **域名**：DNS 指到服务器；Traefik 自动签发 Let's Encrypt（首次签发要几十秒）。
+7. 之后按 §5.3 检查单走：注册管理员 → `E7_ADMINS`（改 compose 目录里的 `e7.env` 后 Redeploy）→ 加好友 systembot → 登记节点/运行时。
+
+数据在 compose 目录的 `./data/`（mongo / rabbit / minio / caddy / headscale），备份见 §6.2；Dokploy 的"删除应用"会删掉整个目录，升级只 Redeploy。
+
 ### 5.3 首次上线检查单（管理员 + 组网）
 
 1. **注册第一个用户**：网页 `https://你的域名` 注册（注册会拦一次性邮箱域名，`example.com` 直接 401——PLAN §1.4；本地测试用的是 `@163.com`）。
