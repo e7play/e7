@@ -698,3 +698,36 @@ cd ../stoat && cargo test -p revolt-rooms                  # 12 passed（含对 
 - 组网是信任域不是安全边界：房间里的成员本来就能访问彼此电脑（加入前的安全提示）。上面防的是"被踢 / 被封的人继续连"和"外人拿到 secret"，不防"房间里的人用别的客户端"。
 - 封禁期间 Headscale 节点的 hostname 不算"已知"，他用封禁前拿到的 key（1 小时内有效）注册的 node 会在下一次健康循环被删掉。
 
+
+## 10. 把无头 Linux 服务器接进频道组网（游戏服 / 任何 TCP 服务）
+
+让一台**没有桌面**的机器成为频道的组网成员；它上面的服务只绑虚拟 IP，于是只有频道成员能连。工具：`deploy/e7-mesh-join.mjs`（零依赖 Node 脚本，和桌面端 sidecar 同一套协议：拉 bundle → 起 `easytier-core` / `tailscale up` → 30 秒心跳 → 按服务端的类型化错误与推送事件重连或退出）。
+
+### 10.1 身份：一个 bot（推荐）或一个专用账号
+- **bot**：网页「设置 → 我的机器人 → 创建」，复制 token；服务器所有者在机器人页把它**邀请进服务器**。成员列表里它带机器人标，能踢能封，和真人一样。
+- **账号**：注册一个专用账号（如「MC服务器」），用登录响应里的 session token（`E7_TOKEN_KIND=session`）。
+
+### 10.2 服务器上（systemd，非 root，不用 setcap）
+```bash
+sudo cp deploy/e7-mesh-join.mjs /usr/local/bin/e7-mesh-join.mjs
+sudo cp deploy/e7-mesh-join.service /etc/systemd/system/
+sudo cp deploy/e7-mesh-join.env.example /etc/e7-mesh-join.env && sudo chmod 600 /etc/e7-mesh-join.env
+# 编辑 /etc/e7-mesh-join.env：E7_API（https://域名/api）、E7_TOKEN、E7_CHANNEL（频道 URL 最后一段）
+sudo systemctl daemon-reload && sudo systemctl enable --now e7-mesh-join
+journalctl -u e7-mesh-join -f        # 看到 ONLINE easytier 10.127.x.y
+```
+- Node ≥ 18 即可；unit 里 `AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW` 让 `DynamicUser` 也能建 TUN。
+- **EasyTier 房间**：脚本自己下载运行时并做 sha256 校验（`/var/lib/e7-mesh-join/runtime`）；有发行版装的 `easytier-core` 可用 `E7_EASYTIER_CORE` 指定。
+- **Headscale 房间**：装 tailscale 并让 `tailscaled` 跑着；注意加入会**把这台机器的 tailscale 切到本站控制面**。
+- 上线后脚本往频道发一条「🎮 主机名 已加入组网：IP:端口」（`E7_ANNOUNCE=0` 关、`E7_ANNOUNCE_PORT` 改端口）。
+
+### 10.3 把服务绑到虚拟 IP
+- Minecraft：`server.properties` → `server-ip=10.127.x.y`。同一账号的虚拟 IP **永远不变**，设一次就行；成员在 MC 里填成员列表复制的 `IP:25565`。
+- 任何 HTTP / TCP 服务同理 bind 虚拟 IP；要更细再开应用自己的白名单。
+- 宿主机的局域网 / 公网 IP 上不监听 → 非成员连不上；房间之间本来就隔离（EasyTier 每房间独立网络名 + 密钥 + 网段，Headscale 每房间独立 user + ACL）。
+
+### 10.4 生命周期
+- EasyTier 换锁时脚本自动重连：Node ≥ 22 走 bonfire 推送 1–2 秒，否则 ≤30 秒（心跳 `SecretRotated`）。定时换锁的"有人在线就延期"**只数真人**，7×24 的 bot 不会让房间永远"有人"。
+- 被踢 / 被封 / 被服务器踢出 / 频道组网关闭或频道删除：脚本发一条 offline 心跳后**退出码 0**（systemd `Restart=on-failure` 不会循环重启）；要重新接入：`systemctl restart e7-mesh-join`。
+- 验证脚本：`node deploy/smoke-headless-mesh.mjs`（bot 入网 → HTTP 服务绑虚拟 IP → 另一成员在容器里穿过组网访问 → 频道公告 → 踢人后退出）。
+
