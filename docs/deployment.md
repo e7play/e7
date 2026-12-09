@@ -251,7 +251,12 @@ expire_account_deletion = 86400
 | `E7_RESERVED_NAMES_SUBSTRING` / `_EXACT` | 可选。保留用户名/机器人名，逗号分隔；默认子串 `system, admin, administrator, 官方, e7管家`，精确 `e7, root, help, mod, moderator, support, staff, systembot, administrator, 官方, e7管家` | `e7/src/reserved.rs` |
 | `E7_HEADSCALE_KEY_TTL_HOURS` | 可选。Headscale 成员 preauth key 的有效小时数，默认 `1`；key 单次使用，过期后成员重新拉 bundle 即可 | `rooms/src/headscale.rs:94` |
 | `E7_HEADSCALE_EPHEMERAL` | 可选。`1` / `true` 时 Headscale 节点为 ephemeral，离线 30 分钟后自动删除（代价：离线成员从控制面消失，列表里只剩我们库里的记录） | `rooms/src/headscale.rs:112` |
+| `E7_ET_ROTATE_SECS` | 可选。EasyTier 频道定时换 secret 的间隔秒数，默认 `21600`（6 小时）；`0` 关闭。到期时若有人在在线，延到无人在线再换（健康循环每 5 分钟复查） | `e7/src/mesh.rs::housekeeping` |
+| `E7_ET_ROTATE_MAX_SECS` | 可选。上面延期的上限秒数，默认 `86400`（24 小时）：到了即使有人在线也换（封顶泄露 secret 的可用时间） | `e7/src/mesh.rs::housekeeping` |
 | `E7_DOH_URL` | 可选。`/node test` 解析 `txt://` `srv://` 发现地址用的 DNS-over-HTTPS 模板，含 `{name}` `{type}` 占位；默认 AliDNS `https://dns.alidns.com/resolve?name={name}&type={type}`。（`srv://` 记录固定映射为 tcp+udp，代码里没有对应的环境变量） | `rooms/src/easytier.rs:246` |
+| `E7_BRAND_NAME` | 可选。`/api/swagger/` 公开 API 文档的标题 / 联系人名，默认 `E7 Play` | `delta/src/routes/mod.rs::custom_openapi_spec` |
+| `E7_BRAND_LOGO_URL` / `E7_APP_URL` / `E7_CONTACT_EMAIL` / `E7_TERMS_URL` / `E7_DEVELOPER_DOCS_URL` | 可选。Swagger 的 x-logo / 联系人链接 / 邮箱 / 服务条款 / 外部开发文档；**留空 = 该字段不下发**（不再出现任何 stoat.chat 地址） | 同上 |
+| `E7_API_SERVER_URL` | 可选。Swagger "try it out" 的服务器地址，默认 `/`（即本实例） | 同上 |
 
 生成密钥（已执行，示例输出 `LPEjoDO1rX1xlDCp+jysv05OYUw+JnuKm5nMATv/2l0=`）：
 
@@ -480,7 +485,7 @@ docker compose -f docker-compose.local.yml exec -T database mongorestore --archi
 ### 6.3 升级流程与重建顺序
 
 1. **同步上游**（可选）：根目录 `scripts/sync-upstreams.sh`（加 `--rebase` 把各仓库 `e7` 分支 rebase 到 `main`），冲突在该仓库 `git rebase --continue`。
-2. **后端镜像**：`cd stoat && CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --release -j 5` → `cd ../deploy && ./build-local-images.sh`。上游若新增配置项，用 `./generate_config.sh --overwrite 你的域名` 重生成后把自定义段从 `Revolt.toml.old` 拷回。
+2. **后端镜像**：`cd stoat && CARGO_PROFILE_RELEASE_LTO=false cargo build --locked --release -j 5` → `cd ../deploy && ./build-local-images.sh`。上游若新增配置项，用 `./generate_config.sh --overwrite 你的域名` 重生成后把自定义段从 `Revolt.toml.old` 拷回。**不要只构建单个服务**（如 `-p revolt-delta`）：改过 `EventV1`（例如 mesh 的 `MeshNetworkReset` / `MeshMembershipEnded`）后，bonfire（`events` 容器）等所有反序列化事件的进程都要用新二进制，旧 bonfire 收到新事件会报 `Failed to deserialise event` 并**直接断开该用户的 WebSocket**（2026-12-09 实测）。
 3. **web**：`cd web && npx -y pnpm@11.3.0 install --frozen-lockfile` → §3.2 的 lingui 两步 → `cd ../../deploy && ./rebuild-web.sh`。
 4. **desktop**：按 desktop-build.md 重新 `make`，产物放 `dist/`。
 5. **一次性切换**：`docker compose -f docker-compose.local.yml up -d`（只重建镜像 / 配置变了的容器）。若用上游 `compose.yml` 的官方镜像流程，对应的是 `docker compose pull && docker compose up -d`（deploy/README「Updating」）。
@@ -653,3 +658,43 @@ cd ../stoat && cargo test -p revolt-rooms                  # 12 passed（含对 
 - `headscale/config.yaml`：`server_url: https://hs.<域名>`（与 `--login-server` 一致）；`trusted_proxies` 填 compose 网络段（否则客户端可伪造来源 IP 头）；`node.expiry` 建议 168h；内置 DERP 需要 TLS，开发环境的 http 下 NAT 后两端可能连不上。
 - 每个区域单独实例（cn 房间只配 cn 节点，服务端按 region 过滤）；API key 定期轮换；升级 Headscale 前重跑 `smoke-headscale.mjs`（0.29 的 API 字段都在 headscale-plan.md §12 核对过）。
 - 回滚：频道设置里把后端改回 EasyTier，Headscale 用户随关闭自动删除。
+
+## 9. 组网成员管理（踢人 / 封禁 / 自动清理）
+
+> 客户端入口：组网频道右侧「组网成员」里点击成员打开**成员管理卡片**（服务器所有者 / e7 管理员可见操作，其他成员只看信息）。
+
+### 9.1 接口（都要 `ManageChannel`，内部再查 `can_manage` = 服务器所有者或 `E7_ADMINS`；返回最新的 `MeshInfo`，其中带 `can_manage`）
+
+| 接口 | 作用 | 记录 |
+|---|---|---|
+| `DELETE /channels/:id/mesh/members/<user>` | **踢出**：断开该成员的网络，可以立即重新加入 | 删成员记录 |
+| `PUT /channels/:id/mesh/members/<user>/ban` `{minutes?}` | **禁止加入** `minutes` 分钟，缺省 / 0 = 永久；同时断开 | 记录保留，`banned_until` + 状态 `banned` |
+| `DELETE /channels/:id/mesh/members/<user>/ban` | **解除禁止** | 删成员记录 |
+
+被踢 / 被禁止 / 解除都会收到 `@systembot` 私信。服务器级踢人 / 封禁 / 自己退出导致断网也会私信（仅当时在线的人）。
+
+### 9.2 两个后端的差别（决定了"踢"的代价）
+
+| | Headscale（Tailscale） | EasyTier |
+|---|---|---|
+| 凭据 | 每人一次性 preauth key（1h），身份是控制面里的 node | 整个房间共享一个 secret |
+| 踢 / 封禁做什么 | 删掉他的 node → 立刻 `NeedsLogin`，**对其他人零影响**；本人收到 `MeshMembershipEnded` 事件立刻断开 | 删记录 + **换 secret**：旧 secret 立刻失效；服务端推 `MeshNetworkReset`，其他客户端**立刻**（1–2s）重拉 bundle 重连；没收到事件的（老客户端）在下一次心跳（≤30s）拿到 `SecretRotated` 重连 |
+| 踢离线的人 | 删 node（如果有） | 不换 secret（没人需要重连） |
+| 封禁 | 删 node | **一定换 secret**（旧 secret 已经在他手里） |
+| 非我方客户端 | 控制面删 node 即断，hostname 不是 `e7-<用户id>` 的 node 视为陌生节点，健康循环 / 踢人时一并删 | 只能靠换 secret + 禁止拉新 bundle；在换 secret 之前他手里的旧 secret 仍可用 |
+
+所以：**EasyTier 频道别在有人联机时踢人**（其他人的联机会断一次，≤30 秒自动恢复）；Headscale 频道随时可以。
+
+### 9.3 自动清理（不依赖客户端配合）
+
+- **推送事件**（bonfire，`EventV1` 新增两个变体，按用户频道发）：`MeshMembershipEnded {channel, banned}` 给被踢 / 被封 / 被移出服务器的人——客户端立刻断开并弹一条 snackbar 说明原因；`MeshNetworkReset {channel}` 给换锁后房间的其他成员——客户端立刻重拉 bundle 重连。心跳的 `SecretRotated` / `MeshKicked` 仍是兜底。
+
+- **心跳兜底**（`PUT /channels/:id/mesh/heartbeat`）：心跳者不再是服务器成员 → 服务端当场把他从网络摘掉并返回 `NotServerMember`；被踢 `MeshKicked`、被禁 `MeshBanned`、secret 已换 `SecretRotated`、频道组网已关 `MeshUnavailable`。客户端按 `type` 处理：前两种断开、`SecretRotated` 自动重拉 bundle 重连。
+- **上游 hook**（delta 各加一行，best-effort）：服务器踢人 / 封禁 / 退出 → 摘掉该人在该服务器所有组网频道里的连接（当时在线且是 EasyTier 才换 secret）；频道删除 → 关闭该频道组网；服务器删除 → 关闭其全部组网。
+- **健康循环**（每 5 分钟）：记录里已不在服务器的成员 → 摘掉；Headscale → ACL 重同步、剪重复 / 过期 node、删陌生 node；EasyTier → 定时换 secret（§4.5 两个变量）。
+
+### 9.4 边界（要知道）
+
+- 组网是信任域不是安全边界：房间里的成员本来就能访问彼此电脑（加入前的安全提示）。上面防的是"被踢 / 被封的人继续连"和"外人拿到 secret"，不防"房间里的人用别的客户端"。
+- 封禁期间 Headscale 节点的 hostname 不算"已知"，他用封禁前拿到的 key（1 小时内有效）注册的 node 会在下一次健康循环被删掉。
+
