@@ -1,6 +1,6 @@
 # 移动端（Android / iOS）— fork 说明与构建
 
-> 2026-12-11 建立。两个仓库都是**克隆上游、只有 `upstream` 远端**，本地分支 `e7`；fork 建好后再 `git remote add origin git@github.com:e7play/<fork>.git && git push -u origin e7`。
+> 2026-12-11 建立，都有 `upstream` 远端、本地分支 `e7`。**android/ 已推送**到自建 GitLab：`origin = ssh://git@labgf/e7/for-mobi.git`（`~/.ssh/config` 里 `Host labgf` = lab.gf:22222 + 专用密钥 `id_ed25519_labgf`；用真主机名 `lab.gf` 会拿错密钥）。ios/ 只克隆，未推送。
 
 | 目录 | 上游 | 状态 |
 |---|---|---|
