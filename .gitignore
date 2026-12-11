@@ -31,3 +31,8 @@ node_modules/
 /vm/win10-qmp.sock
 __pycache__/
 /deploy/runtime/
+
+# mobile forks (own .git) and the local Android SDK
+/android/
+/ios/
+/.android-sdk/
