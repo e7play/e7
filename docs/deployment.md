@@ -427,6 +427,7 @@ Dokploy 的 Compose 类型应用用 **Traefik 标签**配域名、把界面里�
    `curl -s -H "x-session-token: <网页里的会话 token>" https://你的域名/api/users/@me` 取 `_id`。
 3. **写进 `E7_ADMINS`**（`deploy/e7.env`，多个用逗号），然后 `docker compose -f docker-compose.local.yml up -d api`（生产换成你的 compose 文件名）。
 4. **加好友 `systembot`**：好友搜索 `systembot`（或 `systembot#0001`），请求会被自动接受，私信里立刻收到「你好，我是 e7 管家…」。它只在私信里响应，服务器频道里发 `/` 不行（smoke-systembot.mjs 验证过 `outside_dm`）。
+   - `@systembot` 住在**上游的系统账号**上（id `00000000000000000000000000`，上游 fe9dc288 引入；系统消息、平台私信、我们的管理命令同一个身份）。从 2026-12-11 之前的版本升级时：旧账号（`01K7E7E7…`）自动改名 `systembot-legacy`（旧聊天记录保留），它的好友会收到新账号的迁移私信——**管理员需要重新加一次 `systembot` 好友**；迁移通知只在首个 api 启动时跑一次（`e7_settings` 里的 `systembot_legacy_notified`）。
 5. **登记官方 EasyTier 节点**——在 systembot 私信里输入 `/node`，`action` 选 `add`，`args` 填（**语法来自 `stoat/crates/services/rooms/src/commands.rs::parse_node`，是 `--flag` 形式，不是位置参数**）：
    ```
    easytier udp://<节点公网IP>:11010 [--pool 10.127.0.0/16] --name <节点名> --region cn
