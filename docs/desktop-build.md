@@ -60,7 +60,8 @@ Workflow：`desktop/.github/workflows/e7-desktop.yaml`（fork `e7play/for-deskto
 | runner | 做什么 | artifact（保留 14 天） |
 |---|---|---|
 | `windows-latest` | `npx electron-forge make --targets=squirrel.windows`；再用 PowerShell `Compress-Archive` 把打包目录 `out/e7-win32-x64/` 压成便携版（顶层目录 `e7-win32-x64/`） | `e7-desktop-win32-x64`：`e7-setup.exe`（安装器）、`RELEASES` + `e7-1.7.0-full.nupkg`（Squirrel 更新源）、`e7-win32-x64-1.7.0-portable.zip`、`SHA256SUMS-win32-x64` |
-| `ubuntu-latest` | `npx electron-forge make --targets=zip` | `e7-desktop-linux-x64`：`e7-linux-x64-1.7.0.zip`、`SHA256SUMS-linux-x64` |
+| `ubuntu-latest` | `npx electron-forge make --targets=zip --arch=x64` | `e7-desktop-linux-x64-zip`：`e7-linux-x64-1.7.1.zip`；`e7-desktop-linux-x64-sha256sums` |
+| `ubuntu-latest`（**交叉打包**，`continue-on-error`，失败不拖累 x64 发版） | `… --arch=arm64`，`npm_config_arch=arm64` | `e7-desktop-linux-arm64-zip`：`e7-linux-arm64-1.7.1.zip` + sha256sums。已知限制：`node-pipewire` 没有 arm64 预编译，Wayland 屏幕共享音频在 arm64 上不可用（模块懒加载 + try/catch，不影响启动） |
 
 - 只推分支 / 手动触发：只出 artifacts（run 页面底部下载）。**推 tag** 时两个 job 都成功后，再由 release job 建一个 GitHub Release（名字 = tag 名，自动生成 release notes），把上面全部文件作为 assets 附上。
 - 每次构建都会把烘进去的实例地址 / 更新通道打到日志里（"Show the baked-in defaults" 步骤），没有烘进去会直接失败。
