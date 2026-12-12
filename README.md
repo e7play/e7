@@ -95,6 +95,7 @@ node smoke.mjs
 | `E7_SECRET_KEY` | 32 字节 base64，加密 Headscale api key / 网络密钥；不设则每次启动随机（本地开发可接受） |
 | `E7_DEFAULT_REGION` | 新房间默认区域，默认 `cn` |
 | `E7_GEO_URL` | `/node test` 的 IP 归属查询模板，默认 ip-api.com |
+| `E7_BRAND_NAME` 等 | 可选。`/api/swagger/` 的品牌字段（`E7_BRAND_NAME` / `E7_BRAND_LOGO_URL` / `E7_APP_URL` / `E7_CONTACT_EMAIL` / `E7_TERMS_URL` / `E7_API_SERVER_URL` / `E7_DEVELOPER_DOCS_URL`），留空 = 默认 e7 或不下发，见 [docs/deployment.md §4.5](docs/deployment.md) |
 
 改完 `docker compose -f docker-compose.local.yml up -d api`。管理员账号：先在网页注册，把 user id 写进 `E7_ADMINS`，然后加好友 `systembot`，私信里 `/node add easytier …`。停止：`docker compose -f docker-compose.local.yml down`（加 `-v` 清数据）。
 
@@ -110,6 +111,16 @@ node smoke.mjs
 - 品牌资源：已移除私有的 Stoat 品牌子模块，构建自动使用 `web/packages/client/scripts/assets_fallback`；我们的品牌放进 `web/packages/client/assets/` 即可逐文件覆盖
 - 后端：Rust 1.92（`stoat/rust-toolchain.toml`），**尚未实测**，是 B0 Spike 第一件事
 
-## 许可证提醒
+## 源码、署名与许可证
 
-Stoat 后端与前端均为 **AGPL-3.0**：我们对这些仓库的所有修改必须公开，并且不能使用 Stoat 的品牌 / 品牌资产宣传本平台（需署名 "Powered by Stoat"）。
+本平台是 **Stoat**（原 Revolt）的自编译 fork，Stoat 后端与前端均为 **AGPL-3.0**。按 AGPL §13 / 上游 FAQ 的要求：
+
+- **对应源码公开**（五个仓库，均在 GitHub 上公开）：
+  - 本仓库（文档 / 脚本）：<https://github.com/e7play/e7>
+  - 后端 fork：<https://github.com/e7play/stoatchat>（改动在 `e7` 分支：`crates/services/e7`、`crates/services/rooms`）
+  - 前端 fork：<https://github.com/e7play/for-web>
+  - 桌面端 fork：<https://github.com/e7play/for-desktop>
+  - 部署 fork：<https://github.com/e7play/self-hosted>
+- **署名**：产品内所有 About / 设置页 / 托盘菜单显示 "Powered by Stoat · AGPL-3.0"；桌面端 Source Code 链接由 CI 烧成 `https://github.com/e7play/for-desktop/tree/<构建 commit>`（`E7_SOURCE_URL`）。
+- **第三方声明**：e7 是第三方实例 / 第三方构建，与 Stoat 团队及 Revolt Platforms Ltd. 无关；不使用 Stoat 的品牌或品牌资产宣传本平台。
+- **每项改动都要保留上游 LICENSE 与版权声明**；上游文件里的改动尽量只加一行 hook 并注明 `e7`。清单与状态见 [docs/decoupling.md](docs/decoupling.md)。

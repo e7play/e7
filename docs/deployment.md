@@ -134,9 +134,7 @@ cd ../../deploy && ./rebuild-web.sh
 **GitHub 上要做的一次性设置**
 
 1. **启用 Actions**：fork 默认关闭。打开 <https://github.com/e7play/stoatchat/actions> 与 <https://github.com/e7play/for-web/actions>，点 "I understand my workflows, go ahead and enable them"。之后推 `e7` 分支（或 tag）就会自动构建。
-2. **禁用上游自带的 workflows**（Actions 页面左侧点选 → 右上 `…` → *Disable workflow*）。它们要么要上游的 self-hosted runner（`arc-runner-set` / `ubuntu-slim`，我们没有，作业只会排队到超时），要么往 `ghcr.io/stoatchat/*` 推、用 Stoat 的 secrets：
-   - **stoatchat**：除 `e7-images.yaml` 外全部禁用——`rust.yaml`（self-hosted）、`docker.yaml`、`docker-cleanup.yaml`、`release.yml`、`prepare-release.yml`、`tag-release.yml`、`release-webhook.yml`、`publish-crates.yml`、`backport.yml`、`backport-advisory.yml`、`docs.yml`、`docs-test.yml`、`renovate.yml`、`git-town.yml`、`validate-pr-title.yml`。
-   - **for-web**：保留 `build-and-test.yml`（lint/test）与 `e7-web.yaml`，禁用 `docker-build.yml`、`docker-pr-build.yml`、`canary-release.yml`、`production-release.yml`、`release-please.yml`、`release-webhook.yml`、`book.yml`、`feature_matrix.yml`、`renovate.yml`、`git-town.yml`、`validate-pr-title.yml`。
+2. **上游自带的 workflows 已从 e7 分支删除**（2026-12-08，见 [decoupling.md](decoupling.md) §7）：stoat 只剩 `e7-images.yaml` + `rust.yaml`，for-web 只剩 `build-and-test.yml` + `e7-web.yaml`，for-desktop 只剩 `e7-desktop.yaml`，self-hosted 的两个 org 工具已删。删除前如果在 Actions 页面启用过它们，页面上可能还留着历史记录，无需处理。唯一例外：`stoat/.github/workflows/rust.yaml`（上游 lint/test）要 self-hosted runner `arc-runner-set`，我们没有——它在 Actions 页面会排队到超时，建议 Disable（或以后改成 `ubuntu-latest` 自用）。
 3. **GHCR package 可见性**：新建的 package 默认 **私有**。二选一：
    - 公开：GitHub 头像 → Your packages → `e7/base` / `e7/api` … 每个 package → *Package settings* → *Danger Zone* → *Change visibility* → Public（源码本来就公开，推荐；`e7/base` 只是构建产物，公开也无妨）；
    - 或保持私有，在服务器上 `docker login ghcr.io`（用户名 = GitHub 用户名，密码 = 只勾 `read:packages` 的 classic PAT）。
@@ -266,6 +264,8 @@ openssl rand -base64 32        # 写入 e7.env: E7_SECRET_KEY=<输出>；也可�
 
 改完 `e7.env` 后必须重建 api 容器才生效：`docker compose -f docker-compose.local.yml up -d api`（env_file 在容器创建时读取）。当前本地文件：`E7_SECRET_KEY`、`E7_ADMINS=01M90YBCXDD6JT90XA0PMZ5RQV`、`E7_DEFAULT_REGION=cn`、`E7_RUNTIME_URL_EXTRA=http://localhost:18080/runtime/,https://gh-proxy.com/,https://ghfast.top/`。
 
+**邮件（启用 `[api.smtp]` 之前必读）**：api 启动时把实例品牌（`/links` 的 brand / support / source / legal，见 §4.1 的 `[features.legal_links]`）交给数据库层的邮件模板，验证 / 重置密码 / 删号 / 封禁邮件全部走我们自己的 `stoat/crates/core/database/templates/e7/`（HTML + 纯文本，署名 "third-party instance powered by Stoat"，无公司落款），与 `Revolt.toml` 的 `production` 标志**无关**。即便如此也不要把 `production` 设为 `true`：它还会打开 Discover 接口和一个迁移，而且品牌没加载成功时会回落到上游模板——那时 `production=true` 发出的是 Stoat 公司署名的邮件。发件人（`from_address` / `reply_to`）必须用自己的域名。
+
 ### 4.6 `secrets.env`（5 个密钥，所有 Rust 服务 `env_file`）
 
 由 `generate_config.sh` 从 `secrets.env.example` 复制并填充，格式 `NAME='value'`，权限 600：
@@ -322,6 +322,9 @@ printf 'y\n' | ./generate_config.sh your.domain   # 1) 放在另一个反向代�
 | `E7_IMAGE_PREFIX` / `E7_IMAGE_TAG` | `ghcr.io/e7play/e7` / `latest` | 8 个后端镜像 `${E7_IMAGE_PREFIX}/<svc>:${E7_IMAGE_TAG}`；默认是 GitHub Actions 推到 GHCR 的镜像（§3.4），本机产物则填 `e7` / `local` |
 | `E7_WEB_IMAGE` | `ghcr.io/e7play/e7/web:latest` | 前端镜像。CI 镜像（`web/Dockerfile`，启动时注入 URL）或本机 nginx 镜像 `e7/web:local`（`./prod.sh build web`，URL 构建时写死） |
 | `E7_GIFBOX_API_KEY` | （空） | 可选，Gifbox API key → web 容器的 `VITE_GIFBOX_API_KEY`（只对 CI 的 web 镜像生效） |
+| `VITE_EMOJI_CDN` | （空） | 可选，表情包自托管目录（如 `https://域名/emoji`）→ 客户端 `VITE_EMOJI_CDN`；留空则从 `static.stoat.chat` 加载（每个表情一次第三方请求，W15） |
+| `VITE_GEO_URL` | （空） | 可选，年龄门 IP 归属查询（返回 `{"countryCode","isAgeRestrictedGeo"}`）→ `VITE_GEO_URL`；留空 = 不查询、不拦截，用户 IP 不发给任何第三方（W23） |
+| `VITE_GIFBOX_SITE_URL` | （空） | 可选，自建 Gifbox 网页版地址 → `VITE_GIFBOX_SITE_URL`；留空 = 不显示 "Open in Gifbox / Report GIF / Upload" 链接（不再指向 gifbox.me） |
 | `HTTP_PORT` / `HTTPS_PORT` | 80 / 443 | Caddy 对外端口（LiveKit UDP 段须与 livekit.yml 一致） |
 | `LIVEKIT_TCP_PORT` / `LIVEKIT_UDP_RANGE` | 7881 / 50000-50100 | LiveKit 媒体端口 |
 | `COMPOSE_PROFILES` | （空） | 设为 `headscale` 启用自建 Tailscale 控制面（§8） |
@@ -730,5 +733,6 @@ journalctl -u e7-mesh-join -f        # 看到 ONLINE easytier 10.127.x.y
 ### 10.4 生命周期
 - EasyTier 换锁时脚本自动重连：Node ≥ 22 走 bonfire 推送 1–2 秒，否则 ≤30 秒（心跳 `SecretRotated`）。定时换锁的"有人在线就延期"**只数真人**，7×24 的 bot 不会让房间永远"有人"。
 - 被踢 / 被封 / 被服务器踢出 / 频道组网关闭或频道删除：脚本发一条 offline 心跳后**退出码 0**（systemd `Restart=on-failure` 不会循环重启）；要重新接入：`systemctl restart e7-mesh-join`。
-- 验证脚本：`node deploy/smoke-headless-mesh.mjs`（bot 入网 → HTTP 服务绑虚拟 IP → 另一成员在容器里穿过组网访问 → 频道公告 → 踢人后退出）。
+- **整机失联（2026-12-10 实际发生过，已修）**：第一版脚本没有桌面端 sidecar 的路由守卫。房间网段 `10.127.x.0/24` 若与服务器局域网重叠、或对端往 TUN 推了默认路由，SSH 回包就全进隧道。现在两道保险：① **入网前**把房间 /24 和本机全部路由 / 网卡比对，重叠直接拒起（exit 2，日志写明和谁重叠）；② **入网后**每 10 秒检查 TUN 上只能有房间 /24，出现任何别的路由立即杀 core、发 offline、exit 2（systemd 不重启）。**救砖**：带外控制台执行 `sudo systemctl disable --now e7-mesh-join; sudo ip link del tun0`——杀 easytier-core 进程没用（脚本会重拉），要停的是服务；服务是 enabled 的，重启机器会再起来，重启后要立刻在控制台停它。
+- 验证脚本：`node deploy/smoke-headless-mesh.mjs`（完整：bot 入网 → HTTP 服务绑虚拟 IP → 另一成员在容器里穿过组网访问 → 频道公告 → 踢人后退出；`QUICK=1` 只验预检 / 守卫 / 干净退出）。
 

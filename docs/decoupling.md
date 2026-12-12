@@ -9,15 +9,15 @@
 | # | 项 | 仓库 | 性质 | 解法 | 工作量 | 优先级 | 状态 |
 |---|---|---|---|---|---|---|---|
 | 1 | Discord RPC 用 Stoat 的 Discord 应用 + "Join Stoat" 按钮 | desktop | **法律**（借他人应用、替 Stoat 宣传） | env 配置，默认关 | S | P0 | ✅ 本次 |
-| 2 | 生产 `compose.yml` 跑的是**上游官方镜像**（没有 e7 代码） | deploy | **运维** | 镜像指向自己的 registry | M | P0 | ⬜ |
+| 2 | 生产 `compose.yml` 跑的是**上游官方镜像**（没有 e7 代码） | deploy | **运维** | 镜像指向自己的 registry | M | P0 | ✅ 生产用 `docker-compose.prod.yml` / `dokploy`（`ghcr.io/e7play/e7`，CI 出镜像）；上游 `compose.yml` 仍指向官方镜像、项目名已改 `e7`——别用它起生产 |
 | 3 | 登录页 / 建服 / 建 bot 弹窗链到 stoat.chat 的条款、指南、"下载桌面端" | web | **法律 + 错误外链** | 读 `/e7/config` 的 links，未设则隐藏 | S | P0 | ✅ task-9 |
-| 4 | 邮件模板：`production=true` 会发 "Sent by Stoat / Revolt Platforms Ltd." | stoat | **法律** | 保持 false + 品牌字段配置化 | M | P0 | ⬜ |
-| 5 | `forge.config.ts` publishers 指向 `stoatchat/for-desktop` | desktop | 运维（发错仓库） | 改成自己的 owner | S | P0 | ⬜ |
-| 6 | 四个 fork + e7 crate 的源码尚未公开发布 | 全部 | **法律**（AGPL §13） | fork + 推送 + E7_SOURCE_URL | S | P0 | ⬜ 等用户定 owner |
+| 4 | 邮件模板：`production=true` 会发 "Sent by Stoat / Revolt Platforms Ltd." | stoat | **法律** | 保持 false + 品牌字段配置化 | M | P0 | ✅ 12-08：`templates/e7/`（HTML+文本）+ 启动时从 `/links` 注入品牌，与 `production` 无关；上游模板未动 |
+| 5 | `forge.config.ts` publishers 指向 `stoatchat/for-desktop` | desktop | 运维（发错仓库） | 改成自己的 owner | S | P0 | ✅ 读 `E7_UPDATE_REPO`，未设用占位 owner 快速失败 |
+| 6 | 四个 fork + e7 crate 的源码尚未公开发布 | 全部 | **法律**（AGPL §13） | fork + 推送 + E7_SOURCE_URL | S | P0 | ✅ 五个仓库在 github.com/e7play 公开；桌面 CI 烧入 `E7_SOURCE_URL=<fork>/tree/<sha>`；README 有源码节 |
 | 7 | 托盘 / 自启 / 设置页仍叫 "Stoat" | desktop + web | 品牌 | 桌面 + web 桌面设置页 / About 卡 | S | P1 | ✅ task-8/9 |
 | 8 | 客户端默认 API/WS 主机、Android 提示、changelog、状态页都是 stoat.chat | web | 品牌 + 运维 | 同源默认 / env 化 / 隐藏 | M | P1 | ✅ task-9（Android 提示仍按官方域名判断，见 W3） |
 | 9 | 品牌资源（wordmark、图标、deploy/assets 子模块）全是 Stoat 的 | web + deploy | **法律**（不得用其品牌宣传） | 换自有资源 | L（需设计） | P1 | ⬜ |
-| 10 | fork 上的上游 CI（release-please、docker push、webhook） | stoat + web + desktop + deploy | 运维 | 禁用 / 裁剪 workflows；stoat + web 的替代 CI 已写（`e7-images.yaml` / `e7-web.yaml` → `ghcr.io/e7play/e7/*`，见 [deployment.md](deployment.md) §3.4） | S | P1 | 🟡 代码已写，GitHub 上 Disable 待做 |
+| 10 | fork 上的上游 CI（release-please、docker push、webhook） | stoat + web + desktop + deploy | 运维 | 禁用 / 裁剪 workflows；stoat + web 的替代 CI 已写（`e7-images.yaml` / `e7-web.yaml` → `ghcr.io/e7play/e7/*`，见 [deployment.md](deployment.md) §3.4） | S | P1 | ✅ 12-08：上游 workflow 文件已从四个 e7 分支删除（stoat 留 `rust.yaml` + `e7-images.yaml`，web 留 `build-and-test.yml` + `e7-web.yaml`）；`rust.yaml` 要 self-hosted runner，建议在 GitHub 上 Disable |
 
 工作量口径：**S** ≤ 1 小时；**M** 半天；**L** 1–2 天；**XL** 更久或需要设计资源。
 
@@ -151,7 +151,7 @@
 
 ## 3. 上游同步策略
 
-**分支模型**（已在 `README.md`）：每个仓库 `main` = 上游镜像（只 fast-forward），`e7` = 集成分支；每月把 `e7` rebase 到 `main`。当前基线：stoat `main=7d6ee0f8`（e7 领先 20 提交）、web `07aa37bd`（40）、desktop `3cda890`（8）、deploy `0c740a7`（17）。
+分支模型**（已在 `README.md`）：每个仓库 `main` = 上游镜像（只 fast-forward），`e7` = 集成分支；每月把 `e7` rebase 到 `main`。当前基线：stoat `main=7d6ee0f8`（e7 领先 23 提交）、web `07aa37bd`（44）、desktop `3cda890`（15）、deploy `0c740a7`（23）——2026-12-08；同步日志见 [upstream-sync.md](upstream-sync.md)。
 
 ### 3.1 隔离规则（减少冲突面）
 
@@ -249,3 +249,27 @@
 ## 6. 补充（2026-12-06）
 
 - 桌面端自动更新经过第三方公共服务 https://update.electronjs.org（要求仓库公开、tag 为纯 SemVer、Release 带 RELEASES+nupkg）；长期方案是自托管静态 RELEASES feed（electron-updater 或 Squirrel 的 --remoteReleasesUrl）。
+
+## 7. 2026-12-08 更新（去耦第二轮）
+
+前提：五个仓库已公开（`github.com/e7play/{e7,stoatchat,for-web,for-desktop,self-hosted}`）。本轮把 §0 表里除品牌资源（#9 / W22 / P4，需设计）之外的全部 ⬜ / 🟡 项做掉，并补上文档漏掉的几处。
+
+| 仓库 | 改动 | 对应项 |
+|---|---|---|
+| stoat | 新增 `crates/core/database/templates/e7/`（verify / reset / reset-existing / deletion / suspension，HTML + 文本，Handlebars 变量 `brand` / `brand_support_url` / `brand_source_url` / `brand_guidelines_url`）；`util/email.rs` 加 `EmailBrand` + `set_email_brand()`，`email_templates()` 在 `production` 分支**之前**走 e7 模板，`send_email()` 注入品牌变量；`revolt_e7::config::init_email_brand()` 在 delta 启动和每次 `/links set` 时刷新 | S2 / S3 / A10 |
+| stoat | `delta/src/routes/mod.rs` Swagger 元数据全部 env 化（`E7_BRAND_NAME` 默认 E7 Play、`E7_BRAND_LOGO_URL` / `E7_APP_URL` / `E7_CONTACT_EMAIL` / `E7_TERMS_URL` / `E7_DEVELOPER_DOCS_URL` 留空即省略、`E7_API_SERVER_URL` 默认 `/`）；license 链接保留上游（署名） | S4 |
+| stoat | January UA → `January/2.0; e7; +https://github.com/e7play/stoatchat`；autumn 日志；`e7` / `rooms` crate 补 `repository` / `authors`；README 加 fork 横幅；删除 14 个上游 workflow（留 `rust.yaml`、`e7-images.yaml`） | S10 / S11 / S12 / S14 / S13 |
+| web | 源码里的品牌字串改读 `brandName()`：Discover、New to（消息上的新用户提示）、signed out、通知权限错误、Gifbox 说明、角色预览 "{brand} rocks!"；徽章文案去 Stoat（Founder / Developer / Donated / Helped translate）；"Uncaught error"、"Couldn't fetch configuration" 中性化。`lingui extract` 后 zh-Hans / zh-Hant 各补 12 条（繁体为正式翻译，非镜像）；其它语言对新 msgid 回落英文。**保留**："Powered by Stoat"、"© Stoat contributors"、"第三方构建，不由 Stoat 团队提供"、Lounge / Android 文案（只在 stoat.chat 显示） | W24 |
+| web | 年龄门：`VITE_GEO_URL` 未设 → 不查询、不拦截（不再请求 `geo.revolt.chat`）；`docker/inject.js` + `Dockerfile` + prod / dokploy compose 新增 `VITE_EMOJI_CDN` / `VITE_GEO_URL` / `VITE_GIFBOX_SITE_URL` 的运行时注入 | W23 / W15（注入链，默认值未换） |
+| web | **新发现 W27**：Gifbox 菜单 "Open in Gifbox / Report GIF / Copy link" 和两个 "Upload to Gifbox" 按钮硬编码 `gifbox.me`（上游站点，我们的 GIF id 在那里不存在），Gifbox 管理面板链到 `admin.gifbox.me`。改为只在 `VITE_GIFBOX_SITE_URL` 配置时显示；删除 `GIFBOX_ADMIN_URL`。保留：`parseGifboxUrl`（识别别人贴的 gifbox.me 链接，属互操作）、`Instance.ts` 的 `rpc.gifbox.me` 默认值（compose 已注入 `VITE_DEV_GIFBOX_URL`） | W27 |
+| web | **新发现**：四个右键菜单的 "Admin Panel" 入口链到 `admin.stoatinternal.com`（Stoat 内部面板，带我们的 id）——删除入口、`advanced:admin_panel` 设置键和开关；Web Push 标题回退 "Stoat" → "New message"；删除 `DESKTOP_DOWNLOAD_URL` / `Client.ts` 的 stoat.chat 回退；删除 11 个上游 workflow（留 `build-and-test.yml`、`e7-web.yaml`）；README 横幅 | — / W11 / W1 / W26 |
+| desktop | CI 烧入 `E7_SOURCE_URL`（仓库变量，默认 `https://github.com/<owner>/<repo>/tree/<sha>`）→ `vite.main.config.ts` define `__E7_SOURCE_URL__` → `brand.ts` 运行时 env 优先、其次烧入值、最后上游；校验步骤同步；`extraResource: ["LICENSE"]`；PulseAudio 节点 `e7-virtual-*`；Flathub 元数据、`.github/build`、`.github/scripts`、`.mise/tasks/assets`（引用已删的子模块）、8 个上游 workflow 删除；mise 任务改 `e7-desktop` / `E7_DEV_SERVER_URL`；`package.json` repository → fork；`stoat://` 注释、`e7:copy-badges` 插件名；flake 描述；README 横幅 | #1 / A4 / A11 / D5 / D7–D12 |
+| deploy | `generate_config.sh` 输出 `[features.legal_links]`（空）并去 "your Stoat instance"；`compose.yml` 项目名 `e7`；`secrets.env.example`、README / Guides 横幅；删除 2 个 org workflow；`.env.production.example` 记录三个新的 VITE 变量 | P2 / P6 / P8 / P9 / P10 |
+| 外层 | README "源码、署名与许可证" 节；`scripts/sync-upstreams.sh` 重写（rebase 前打 tag、rerere、结束后打印验证清单）；新增 [upstream-sync.md](upstream-sync.md)（冲突热点顺序 + 日志） | O1 / O3 |
+
+验证：`cargo check -p revolt-delta -p revolt-january -p revolt-autumn -p revolt-database` 通过；`cargo test -p revolt-rooms --lib` 12/12、`-p revolt-e7 --lib` 6/6（**两个 -p 一起跑会让 headscale.rs 的两条 JSON 键序断言失败**——serde_json 的 preserve_order 被 e7 的依赖统一打开；按仓库分别跑即过，断言本身可改成顺序无关）；web `tsc --noEmit` 0 错误、eslint 0 错误；desktop `tsc` 0 错误；`docker compose -f docker-compose.prod.yml config` 通过。
+
+**仍待办**：#9 / W22 / P4 品牌资源（设计）；W15 表情包自托管（资源，注入链已就位）；W3（Android 提示按 stoat.chat 判断，永不显示，可接受）；W16（`anchors.tsx` 的 `root` 已含本站 origin，实际无需改）；A2 修改声明头注释、A12 依赖审计（未做）；`stoat/.github/workflows/rust.yaml` 在 GitHub 上 Disable；`Instance.ts` 的 `rpc.gifbox.me` 默认值。
+
+**i18n 补全（同日晚些时候）**：zh-Hans 补齐 177 条空翻译（沿用既有术语：服务器 / 频道 / 静音 / 拒听 / 封禁 / 倒计时 / 成人内容 / 身份组）；zh-Hant 以补全后的 zh-Hans 为底，用 OpenCC `s2twp`（台湾用语：伺服器、網路、使用者、資料、登入…）生成 671 条并把 92 条原本是简体镜像的条目转成繁体，再手工修正 OpenCC 的几处怪癖（賬號→帳號、賬戶→帳戶、例項→實例，22 条）；上游既有的 284 条繁体翻译原样保留。顺带修了上游 ar / ca / sq / sv 四个目录里 6 条 ICU 复数语法错误（关键词被翻译成阿拉伯语 / 阿尔巴尼亚语 / 瑞典语、`{0]` 笔误），现在 `lingui compile` 对全部语言零报错。`lingui extract --clean` 已清掉各目录的 obsolete 条目（含我们替换掉的 "Stoat" 文案）。结果：zh-Hans / zh-Hant 各 1047 条、0 缺失。其它语言对 12 条改动的 msgid 回落英文。重做工具：`.scratch-research/e7/po-lib.cjs` + `po-apply.cjs`（gitignore，仅本机）。
+
