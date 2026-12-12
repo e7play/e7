@@ -20,6 +20,16 @@
 - `main`：**官方镜像**，只允许 fast-forward 到 `upstream/main`，绝不直接提交
 - `e7`：我们的集成分支，所有改动在这里；每月 rebase 到 `main`
 
+### 远端（2026-12-12 起）
+
+| 远端 | 地址 | 用途 |
+|---|---|---|
+| `origin` | **自建 GitLab** `ssh://git@labgf/e7/<项目>.git`（`stoatchat` / `for-web` / `for-desktop` / `self-hosted` / `for-mobi` / 外层 `e7`） | 主远端，日常 push / MR。`labgf` 是 `~/.ssh/config` 里的别名（lab.gf:22222 + 专用密钥 `id_ed25519_labgf`），**用真主机名会拿错密钥** |
+| `github` | `git@github.com:e7play/<同名>.git` | GitHub，CI（e7-images / e7-web / e7-desktop → ghcr → Dokploy webhook）还在那边跑；要出镜像就 `git push github e7` |
+| `upstream` | `stoatchat/*` 官方 | 同步用 |
+
+移动端：`android/`（Kotlin Multiplatform，含 `iosApp/`）→ `for-mobi`，见 [docs/mobile-build.md](docs/mobile-build.md)。
+
 ## 第一次：把 fork 建到 GitHub
 
 本机没有 `gh`，先在网页上点 Fork（或装 `gh` 后用 `gh repo fork`）：
